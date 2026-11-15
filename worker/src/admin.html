@@ -257,6 +257,8 @@
   }
 
   /* ---- Read-only app view ---- */
+  .title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .title-row .btn.sm { padding: 2px 8px; font-size: 12px; }
   .link-title { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; font-size: 14.5px; color: var(--text); cursor: pointer; text-align: left; }
   .link-title:hover { color: var(--primary); text-decoration: underline; }
   .view-hero { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 4px 0 6px; }
@@ -800,13 +802,15 @@ function appSection(a, inGroup) {
         <div class="avatar"></div>
         <div style="flex:1;min-width:0">
           ${inGroup ? `<div class="variant-name">${esc(a.variant || (a.package === a.group ? 'Main app' : 'Variant'))}</div>` : ''}
-          <button type="button" class="app-title link-title" data-view-app="${esc(a.package)}" title="View ${esc(a.name)}">${esc(a.name)}</button>
+          <div class="title-row">
+            <button type="button" class="app-title link-title" data-view-app="${esc(a.package)}" title="View ${esc(a.name)}">${esc(a.name)}</button>
+            ${inGroup && a.package !== a.group ? `<button class="btn sm primary" data-make-main="${esc(a.package)}" title="Show this as the main app of the group">★ Make main</button>` : ''}
+          </div>
           <div class="pkg">${esc(a.package)}</div>
           ${a.description ? `<div class="desc">${esc(a.description)}</div>` : ''}
           ${chips ? `<div class="chips">${chips}</div>` : ''}
         </div>
         <div class="row app-actions" style="gap:6px">
-          ${inGroup && a.package !== a.group ? `<button class="btn sm primary" data-make-main="${esc(a.package)}" title="Show this as the main app of the group">★ Make main</button>` : ''}
           <button class="btn sm" data-edit-app="${esc(a.package)}">Edit app</button>
           <button class="btn sm danger ghost" data-del-app="${esc(a.package)}">Delete</button>
         </div>
@@ -906,9 +910,7 @@ function openView(pkg) {
   }).join('');
   const perms = latest?.permissions || [];
   $('vBody').innerHTML = [
-    `<div class="view-hero">
-      ${latest ? `<a class="btn primary" href="${esc(latest.url)}" download>⬇ Download ${esc(latest.versionName)} (${fmtSize(latest.size)})</a>` : '<span class="hint">No published version yet.</span>'}
-    </div>`,
+    latest ? '' : '<div class="hint">No published version yet.</div>',
     `<div class="chips">${[
       a.variant ? `<span class="chip variant">${esc(a.variant)}</span>` : '',
       a.isSupport ? '<span class="chip support">Support app</span>' : '',

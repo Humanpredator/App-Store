@@ -18,27 +18,42 @@ phone app uses an Access **service token**.
 ## Features
 
 **Admin web page** (served by the Worker at `/`)
-- Upload an APK by drag and drop, or paste a URL (for example a GitHub release); the Worker copies it into R2.
-- Reads everything it can from the APK without unpacking it fully:
-  package, version, **app name**, **logo**, minimum and target Android, **CPU types** (from `lib/<abi>/`),
-  **platform** (phone, TV, Wear OS, Automotive, from `<uses-feature>`) and **permissions**.
-- Logos: PNG/WebP icons are used as they are. Adaptive and vector icons are converted from Android's
+- **Layout:** a sidebar with **Apps** and **Devices** (a ☰ menu on small screens). Each page has a list,
+  filters and a **+** button. Works on phones, tablets and desktops.
+- **Add an app** (+): drag in an APK, or paste a URL (for example a GitHub release) and the Worker copies it into R2.
+- **Reads the APK** without unpacking it fully: package, version, **app name**, **logo**, minimum and target
+  Android, **CPU types** (from `lib/<abi>/`), **platform** (phone, TV, Wear OS, Automotive, from
+  `<uses-feature>`) and **permissions**.
+- **Logos:** PNG/WebP icons are used as they are; adaptive and vector icons are converted from Android's
   VectorDrawable format to **SVG**. You can also upload a logo by hand.
-- **Review before publishing:** each upload is a draft until you check the details and add tags,
-  release notes, required apps and a description. Phones never see drafts.
-- **Support apps:** mark the apps an app needs; phones install them first.
-- **Per-phone apps:** limit an app to chosen phone models (for example only your Pixel). Phones that open
-  the store are listed so you can tick them.
+- **Review before publishing:** each upload is a draft until you check the details. Phones never see drafts.
+- **App details:** name, description, tags, release notes, required (support) apps, and a **Support**
+  section with notes and links (website, chat, mirror, `mailto:`, `tel:`) shown on phones.
+- **Variants:** group apps with different packages (for example **Clone** / **Unclone**) so phones show them
+  as one app. Pick a variant name from the list or type your own, and choose the group's **main app**.
+- **Names:** tags and variant names are always saved as **Pascal-Case-With-Hyphens**
+  (`social media` → `Social-Media`).
+- **App view:** click an app's name for a read-only page with **Download** buttons for every version,
+  its support info, variants, and whether it runs on each of your devices.
+- **Devices:** every phone that opens the store registers itself with its hardware details (model, chip,
+  Android version and security patch, CPU types, screen, RAM, storage, graphics). Give each one a name, see
+  which apps work on it and why not, and make an app **visible to all devices** or **only selected ones**.
+- **Filters:** drafts, published, support apps, variants, phone-only, by tag; sort by name, date or size; search.
 - Keeps the newest 3 version codes of each app, with one APK per CPU type if you upload several.
-- Works on phones, tablets and desktops.
 
 **Android app** (Kotlin, Jetpack Compose, Material 3)
 - Install, update, update all, open and uninstall, with progress, using Android's package installer.
 - Picks the newest version that fits the phone's **CPU, Android version and device type**, and hides
   apps that can't run on it ("Show" lists them with the reason).
 - Installs missing **support apps** first, and skips an app whose support app failed.
-- Tags, release notes ("What's new"), app details, and store logos before install.
-- Dynamic colour (Material You), dark mode, pull to refresh, filters (All / Updates / Installed / Support).
+- **Variants:** one card per app showing its main app; choose another variant in the app's details.
+- **Skip an update** from the card or the details; a newer version shows as an update again.
+- **Search** by name or package, and **Status** (All / Updates / Installed / Support) and **Tag** dropdowns.
+- App details: tags, release notes ("What's new"), support notes and links, versions, permissions summary.
+- Registers the phone with the store on first open (a random id plus hardware details; no personal data),
+  and again only when something changes.
+- Menu: **Clear downloads & cache**.
+- Dynamic colour (Material You), dark mode, pull to refresh.
 - **Light on battery and data:** no background work at all. The list uses ETags (an unchanged list
   costs a tiny `304`), logos are cached for 30 days, the list only reloads when it's over 30 minutes old,
   and start-up profiles are installed so the app doesn't recompile on every launch.
@@ -59,6 +74,7 @@ android/                The phone app
     StoreViewModel.kt   State, install queue, support-app ordering
     Installer.kt        Android PackageInstaller sessions
     Device.kt           CPU / Android version / device type matching
+    DeviceReport.kt     Device id and hardware details sent to the store
     IconDecoder.kt      PNG, WebP and SVG logos
     ui/                 Compose screens and theme
 ```
@@ -81,10 +97,11 @@ npm run db:init                             # create the tables
 npm run deploy                              # prints your Worker URL
 ```
 
-Upgrading an existing database instead? Run each file in `migrations/` that you haven't applied yet, for example:
+Upgrading an existing database instead? Run each file in `migrations/` that you haven't applied yet,
+in order (`0002` … `0006`), for example:
 
 ```bash
-npx wrangler d1 execute app-store --remote --file=migrations/0003_icons_details.sql
+npx wrangler d1 execute app-store --remote --file=migrations/0006_support_info.sql
 ```
 
 ### 2. Cloudflare Access: protect everything
@@ -143,9 +160,12 @@ Protect may also ask to scan apps it hasn't seen before.
 ## Using it
 
 1. Open your Worker URL and sign in through Access.
-2. Upload an APK. The review dialog shows what was detected. Fix anything that's wrong, add tags,
-   release notes, required apps and, optionally, which phones may see it. Then **Publish**.
-3. On the phone, pull to refresh. New apps show **Install**, and newer versions show **Update**.
+2. **Apps → +**: upload an APK or paste a URL. The review dialog shows what was detected. Fix anything
+   that's wrong, add tags, release notes, support info, required apps and, optionally, a variant and which
+   devices may see it. Then **Publish**.
+3. **Devices → +** shows how to add a phone and links the latest App Store APK. After the phone opens the
+   app once, it appears under **Devices**: give it a name.
+4. On the phone, pull to refresh. New apps show **Install**, and newer versions show **Update** (or **Skip**).
 
 ## API
 
@@ -154,16 +174,19 @@ All routes are behind Cloudflare Access.
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/` | Admin page |
-| GET | `/api/apps` | Published apps for this phone (ETag; send `X-Device-Model`, `-Manufacturer`, `-Sdk`, `-Abis`) |
+| POST | `/api/devices/register` | A phone registers: `{id, model, manufacturer, sdk, abis, platform, appVersion, details}` |
+| GET | `/api/apps` | Published apps for this phone (ETag; send `X-Device-Id`, plus `X-Device-Model` for older entries) |
 | GET | `/apk/<id>` | Download one APK |
 | GET | `/icon/<package>?v=` | App logo (cached 30 days) |
-| GET | `/api/admin/apps` | Everything, including drafts and known phones |
+| GET | `/api/admin/apps` | Everything, including drafts and registered devices |
 | PUT | `/api/admin/upload` | Upload an APK (body = file) → draft |
 | POST | `/api/admin/upload-url` | `{url}` → the Worker downloads it → draft |
-| POST | `/api/admin/apps/<package>` | `{name, description, tags, support, isSupport, devices}` |
+| POST | `/api/admin/apps/<package>` | `{name, description, tags, support, isSupport, devices, group, variant, info}` |
+| POST | `/api/admin/apps/<package>/make-main` | Make this app the main one of its variant group |
 | POST | `/api/admin/versions/<id>` | `{versionName, minSdk, abis, platforms, notes, published}` |
 | PUT / DELETE | `/api/admin/apps/<package>/icon` | Upload a logo / go back to the APK's logo |
 | POST | `/api/admin/apps/<package>/reread` | Read the name and logo again from the newest APK |
+| POST / DELETE | `/api/admin/devices/<id>` | `{name}` to name a device / forget it |
 | DELETE | `/api/admin/apps/<package>`, `/api/admin/versions/<id>` | Delete |
 
 ## Local development
