@@ -284,6 +284,27 @@
   .btn.ghost:not(.danger) { background: transparent; border-color: var(--btn-line); }
   .btn.sm { font-weight: 600; }
 
+  /* ---- Quiet icon buttons, card menu ---- */
+  .btn svg { width: 14px; height: 14px; }
+  .ibtn { width: 30px; height: 30px; display: inline-grid; place-items: center; border-radius: 8px; border: 1px solid transparent;
+          background: transparent; color: var(--muted); cursor: pointer; text-decoration: none; }
+  .ibtn svg { width: 16px; height: 16px; }
+  .ibtn:hover { background: var(--surface2); border-color: var(--btn-line); color: var(--text); }
+  .ibtn.danger:hover { background: var(--red-soft); border-color: color-mix(in srgb, var(--red) 40%, transparent); color: var(--red); }
+  .row-actions { display: inline-flex; align-items: center; gap: 2px; justify-content: flex-end; }
+  @media (min-width: 761px) { td.c-actions { text-align: right; width: 1%; } }
+  .menu-wrap { position: relative; }
+  .menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 200px; padding: 6px;
+          background: var(--surface); border: 1px solid var(--btn-line); border-radius: 12px; box-shadow: 0 12px 32px rgba(0,0,0,.35); }
+  .menu button, .menu a { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 0; border-radius: 8px;
+          background: none; color: var(--text); font: inherit; font-size: 13.5px; text-align: left; cursor: pointer; text-decoration: none; }
+  .menu svg { width: 16px; height: 16px; color: var(--muted); }
+  .menu button:hover, .menu a:hover { background: var(--surface2); }
+  .menu .danger, .menu .danger svg { color: var(--red); }
+  .menu .danger:hover { background: var(--red-soft); }
+  .menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+  @media (hover: none) { .ibtn { border-color: var(--btn-line); background: var(--surface2); } }
+
   /* Buttons and boxes set their own display; [hidden] must still hide them. */
   [hidden] { display: none !important; }
 
@@ -615,6 +636,21 @@ const nameOf = (pkg) => apps.find((a) => a.package === pkg)?.name || pkg;
 let filter = 'all';
 let view = 'apps';
 
+const svg = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const ICONS = {
+  edit: svg('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>'),
+  trash: svg('<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/>'),
+  download: svg('<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>'),
+  dots: svg('<circle cx="12" cy="5" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="12" cy="19" r="1.2"/>'),
+  eye: svg('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>'),
+};
+
+function closeMenus(except) {
+  document.querySelectorAll('.menu:not([hidden])').forEach((m) => { if (m !== except) m.hidden = true; });
+}
+document.addEventListener('click', (e) => { if (!e.target.closest('.menu-wrap')) closeMenus(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenus(); });
+
 /** Like the server: Pascal case, words joined by "-" ("social media" → "Social-Media"). */
 function pascal(v) {
   const words = String(v ?? '').replace(/([a-z0-9])([A-Z])/g, '$1 $2').split(/[^A-Za-z0-9]+/).filter(Boolean);
@@ -784,8 +820,12 @@ function versionRows(a) {
         <td data-label="Size">${fmtSize(v.size)}</td>
         <td data-label="Uploaded">${fmtDate(v.createdAt)}</td>
         <td class="c-actions" style="white-space:nowrap">
-          <button class="btn sm" data-edit-ver="${v.id}" data-pkg="${esc(a.package)}">${v.published ? 'Edit' : 'Review'}</button>
-          <button class="btn sm danger ghost" data-del-ver="${v.id}">Delete</button>
+          <div class="row-actions">
+            ${v.published ? '' : `<button class="btn sm primary" data-edit-ver="${v.id}" data-pkg="${esc(a.package)}">Review</button>`}
+            <a class="ibtn" href="${esc(v.url)}" download title="Download this version" aria-label="Download">${ICONS.download}</a>
+            ${v.published ? `<button class="ibtn" data-edit-ver="${v.id}" data-pkg="${esc(a.package)}" title="Edit this version" aria-label="Edit">${ICONS.edit}</button>` : ''}
+            <button class="ibtn danger" data-del-ver="${v.id}" title="Delete this version" aria-label="Delete">${ICONS.trash}</button>
+          </div>
         </td>
       </tr>`).join('');
 }
@@ -815,8 +855,17 @@ function appSection(a, inGroup) {
           ${chips ? `<div class="chips">${chips}</div>` : ''}
         </div>
         <div class="row app-actions" style="gap:6px">
-          <button class="btn sm" data-edit-app="${esc(a.package)}">Edit app</button>
-          <button class="btn sm danger ghost" data-del-app="${esc(a.package)}">Delete</button>
+          <button class="btn sm" data-edit-app="${esc(a.package)}">${ICONS.edit} Edit</button>
+          <div class="menu-wrap">
+            <button class="ibtn" data-menu="${esc(a.package)}" title="More" aria-label="More actions" aria-haspopup="menu">${ICONS.dots}</button>
+            <div class="menu" role="menu" hidden>
+              <button role="menuitem" data-view-app="${esc(a.package)}">${ICONS.eye} View details</button>
+              ${(() => { const v = a.versions.filter((x) => x.published).sort((x, y) => y.versionCode - x.versionCode)[0];
+                return v ? `<a role="menuitem" href="${esc(v.url)}" download>${ICONS.download} Download ${esc(v.versionName)}</a>` : ''; })()}
+              <hr>
+              <button role="menuitem" class="danger" data-del-app="${esc(a.package)}">${ICONS.trash} Delete app</button>
+            </div>
+          </div>
         </div>
       </div>
       <div class="tbl"><table>
@@ -945,6 +994,13 @@ function openView(pkg) {
 $('apps').addEventListener('click', async (e) => {
   const b = e.target.closest('button');
   if (!b) return;
+  if (b.dataset.menu) {
+    const m = b.parentElement.querySelector('.menu');
+    closeMenus(m);
+    m.hidden = !m.hidden;
+    return;
+  }
+  if (b.closest('.menu')) closeMenus();
   if (b.dataset.viewApp) return openView(b.dataset.viewApp);
   if (b.dataset.editApp) return openDialog({ pkg: b.dataset.editApp });
   if (b.dataset.editVer) return openDialog({ pkg: b.dataset.pkg, versionId: Number(b.dataset.editVer) });
