@@ -111,6 +111,7 @@ fun StoreScreen(vm: StoreViewModel = viewModel()) {
     var detailsPkg by rememberSaveable { mutableStateOf<String?>(null) }
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     var menuOpen by remember { mutableStateOf(false) }
+    var helpOpen by rememberSaveable { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
     var cacheBytes by remember { mutableStateOf(0L) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -131,6 +132,11 @@ fun StoreScreen(vm: StoreViewModel = viewModel()) {
                     IconButton(onClick = { vm.refresh() }) { Icon(Icons.Default.Refresh, contentDescription = "Refresh") }
                     IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, contentDescription = "More") }
                     androidx.compose.material3.DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text("Help & support") },
+                            leadingIcon = { Icon(Icons.Default.Info, null) },
+                            onClick = { menuOpen = false; helpOpen = true },
+                        )
                         androidx.compose.material3.DropdownMenuItem(
                             text = { Text("Clear downloads & cache") },
                             leadingIcon = { Icon(Icons.Default.Delete, null) },
@@ -178,6 +184,14 @@ fun StoreScreen(vm: StoreViewModel = viewModel()) {
             },
             confirmButton = { Button(onClick = vm::confirmSupport) { Text("Install all") } },
             dismissButton = { TextButton(onClick = vm::dismissSupport) { Text("Cancel") } },
+        )
+    }
+
+    if (helpOpen) {
+        HelpScreen(
+            state = state,
+            onClearCache = { scope.launch { cacheBytes = vm.cacheSize(); confirmClear = true } },
+            onClose = { helpOpen = false },
         )
     }
 
