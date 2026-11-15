@@ -20,17 +20,21 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.coroutines.resume
 
-enum class AppState { NOT_INSTALLED, UPDATE, INSTALLED, INCOMPATIBLE, UNAVAILABLE }
+/** SKIPPED = an update exists, but the user chose to skip that version. */
+enum class AppState { NOT_INSTALLED, UPDATE, SKIPPED, INSTALLED, INCOMPATIBLE, UNAVAILABLE }
 
 data class AppItem(
     val app: StoreApp,
     val installedCode: Long?,
     val installedName: String?,
+    /** Highest version code the user skipped for this app, or null. */
+    val skippedCode: Long? = null,
 ) {
     val state: AppState = when {
         app.latest == null && app.newest != null -> AppState.INCOMPATIBLE
         app.latest == null -> AppState.UNAVAILABLE
         installedCode == null -> AppState.NOT_INSTALLED
+        app.latest.versionCode > installedCode && skippedCode != null && app.latest.versionCode <= skippedCode -> AppState.SKIPPED
         app.latest.versionCode > installedCode -> AppState.UPDATE
         else -> AppState.INSTALLED
     }
@@ -76,6 +80,9 @@ class StoreViewModel(app: Application) : AndroidViewModel(app) {
 
     private var storeApps: List<StoreApp> = emptyList()
 
+    /** Skipped updates, per package: the version code skipped. A newer version shows as an update again. */
+    private val skips = app.getSharedPreferences("skipped_updates", android.content.Context.MODE_PRIVATE)
+
     init { refresh(initial = true) }
 
     private var lastRefreshAt = 0L
@@ -105,7 +112,21 @@ class StoreViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(items = buildItems(), needsInstallPermission = false) }
     }
 
-    private fun buildItems() = storeApps.map { AppItem(it, installedCode(it.packageName), installedName(it.packageName)) }
+    private fun buildItems() = storeApps.map {
+        AppItem(it, installedCode(it.packageName), installedName(it.packageName), skips.getLong(it.packageName, -1).takeIf { c -> c >= 0 })
+    }
+
+    fun skipUpdate(app: StoreApp) {
+        val code = app.latest?.versionCode ?: return
+        skips.edit().putLong(app.packageName, code).apply()
+        _state.update { it.copy(items = buildItems()) }
+        _messages.trySend("${app.name} ${app.latest.versionName} skipped")
+    }
+
+    fun unskipUpdate(app: StoreApp) {
+        skips.edit().remove(app.packageName).apply()
+        _state.update { it.copy(items = buildItems()) }
+    }
 
     private fun installedCode(pkg: String): Long? = try {
         val info = pm.getPackageInfo(pkg, 0)
@@ -162,6 +183,36 @@ class StoreViewModel(app: Application) : AndroidViewModel(app) {
     fun dismissSupport() = _state.update { it.copy(supportPrompt = null) }
 
     private val iconCache = java.util.concurrent.ConcurrentHashMap<String, android.graphics.Bitmap>()
+
+    /** Bytes used by leftover downloads and the HTTP cache (store list and logos). */
+    suspend fun cacheSize(): Long = withContext(Dispatchers.IO) {
+        getApplication<Application>().cacheDir.walkBottomUp().filter { it.isFile }.sumOf { it.length() }
+    }
+
+    /** Deletes leftover APK downloads and cached lists and logos. Not while something is installing. */
+    fun clearCache() {
+        if (_state.value.progress.isNotEmpty()) {
+            _messages.trySend("Wait until the current install finishes")
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val before = cacheSize()
+            val dir = getApplication<Application>().cacheDir
+            // The HTTP cache is open: let it delete its own files, then start a fresh one.
+            runCatching { android.net.http.HttpResponseCache.getInstalled()?.delete() }
+            dir.listFiles()?.forEach { it.deleteRecursively() }
+            runCatching { android.net.http.HttpResponseCache.install(java.io.File(dir, "http"), 10L * 1024 * 1024) }
+            iconCache.clear()
+            val freed = (before - cacheSize()).coerceAtLeast(0)
+            _messages.trySend(if (freed > 0) "Cleared ${formatBytes(freed)}" else "Nothing to clear")
+        }
+    }
+
+    private fun formatBytes(b: Long) = when {
+        b >= 1_048_576 -> String.format(java.util.Locale.US, "%.1f MB", b / 1_048_576.0)
+        b >= 1024 -> "${b / 1024} KB"
+        else -> "$b bytes"
+    }
 
     /** The store logo for [app] as a bitmap (cached), or null when it has none or it can't be drawn. */
     suspend fun storeIcon(app: StoreApp): android.graphics.Bitmap? {

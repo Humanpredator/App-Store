@@ -11,6 +11,8 @@ CREATE TABLE IF NOT EXISTS apps (
   icon_bg     INTEGER,                    -- ARGB background for adaptive-icon foregrounds
   icon_custom INTEGER NOT NULL DEFAULT 0, -- 1 = uploaded by hand
   devices     TEXT NOT NULL DEFAULT '[]', -- JSON array of device models allowed to see the app; [] = all
+  group_key   TEXT,                       -- package of the app this one is a variant of; null = its own group
+  variant     TEXT,                       -- variant name, e.g. "Clone"
   updated_at  INTEGER
 );
 

@@ -120,6 +120,7 @@
   .logo-box .avatar { width: 64px; height: 64px; font-size: 26px; border-radius: 18px; }
   .logo-box .row { gap: 8px; }
   .chip.device { background: var(--amber-soft); color: var(--amber-ink); }
+  .chip.variant { background: var(--violet-soft); color: var(--violet-ink); }
   .devices-list label .when { margin-left: auto; color: var(--muted); font-size: 12px; }
   details.perms summary { cursor: pointer; color: var(--muted); font-size: 12.5px; }
   details.perms ul { margin: 6px 0 0; padding-left: 18px; font-size: 12.5px; color: var(--muted); max-height: 160px; overflow: auto; }
@@ -143,6 +144,54 @@
     #apps::-webkit-scrollbar { width: 10px; }
     #apps::-webkit-scrollbar-thumb { background: var(--line); border-radius: 99px; border: 2px solid var(--bg); }
   }
+  /* ---- Compact density ---- */
+  body { font-size: 13.5px; }
+  .bar { padding: 10px 16px; }
+  .logo { width: 30px; height: 30px; border-radius: 9px; }
+  .bar h1 { font-size: 15.5px; }
+  .bar .sub { font-size: 12px; }
+  main { padding-top: 14px; }
+  .stats { gap: 10px; margin-bottom: 12px; }
+  .stat { padding: 8px 12px; }
+  .stat .n { font-size: 18px; line-height: 1.2; }
+  .stat .l { font-size: 11.5px; }
+  .upload { padding: 12px 14px; margin-bottom: 12px; }
+  .tabs { margin-bottom: 8px; }
+  .tabs button { padding: 4px 12px; font-size: 13px; }
+  .drop { padding: 12px; border-radius: 10px; }
+  .drop strong { font-size: 13.5px; }
+  .btn { padding: 6px 12px; border-radius: 8px; }
+  .btn.sm { padding: 3px 9px; font-size: 12.5px; }
+  input[type=text], input[type=url], input[type=search], input[type=number], textarea, select { padding: 7px 10px; border-radius: 8px; }
+  .app { padding: 12px 14px; margin-bottom: 10px; }
+  .app-head { gap: 12px; }
+  .avatar { width: 38px; height: 38px; border-radius: 10px; font-size: 16px; }
+  .app-title { font-size: 14.5px; }
+  .pkg { font-size: 12px; }
+  .desc { font-size: 13px; margin-top: 4px; }
+  .chips { gap: 5px; margin-top: 6px; }
+  .chip { font-size: 11.5px; padding: 1px 8px; }
+  table { font-size: 12.5px; margin-top: 8px; }
+  th { font-size: 11.5px; padding: 6px; }
+  td { padding: 7px 6px; }
+
+  /* ---- Toolbar filters ---- */
+  .toolbar { flex-wrap: wrap; gap: 8px; }
+  .toolbar h2 { font-size: 15px; display: flex; align-items: baseline; gap: 6px; }
+  .toolbar .count { font-size: 12px; color: var(--muted); font-weight: 500; }
+  .toolbar select { width: auto; }
+  .toolbar input[type=search] { max-width: 220px; }
+  .filters { display: flex; gap: 4px; flex-wrap: wrap; }
+  .filters button { border: 1px solid var(--line); background: var(--surface); padding: 4px 10px; border-radius: 99px; cursor: pointer; font-size: 12.5px; color: var(--muted); }
+  .filters button.on { background: var(--primary-soft); border-color: var(--primary); color: var(--primary-soft-ink); font-weight: 600; }
+
+  /* ---- Variant groups: one card, a section per variant ---- */
+  .group-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+  .group-head .count { font-size: 12px; color: var(--muted); }
+  .variant-sec { border-top: 1px dashed var(--line); padding-top: 12px; margin-top: 12px; }
+  .variant-sec:first-of-type { border-top: 0; padding-top: 4px; margin-top: 0; }
+  .variant-name { font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--violet-ink); }
+
   /* Buttons and boxes set their own display; [hidden] must still hide them. */
   [hidden] { display: none !important; }
 
@@ -173,7 +222,10 @@
     #urlBox .row { flex-direction: column; align-items: stretch; }
     .toolbar { flex-wrap: wrap; }
     .toolbar .spacer { display: none; }
-    .toolbar input { max-width: none; flex: 1 1 100%; }
+    .toolbar input[type=search] { max-width: none; flex: 1 1 100%; order: 5; }
+    .filters { flex: 1 1 100%; overflow-x: auto; flex-wrap: nowrap; }
+    .filters button { flex: none; }
+    .toolbar select { flex: 1; }
     .app { padding: 14px; }
     .app-head { flex-wrap: wrap; }
     .app-actions { width: 100%; justify-content: flex-end; order: 3; }
@@ -256,8 +308,22 @@
   </section>
 
   <div class="toolbar">
-    <h2>Apps</h2>
+    <h2>Apps <span class="count" id="appCount"></span></h2>
+    <div class="filters" id="filters">
+      <button data-f="all" class="on">All</button>
+      <button data-f="drafts">Drafts</button>
+      <button data-f="published">Published</button>
+      <button data-f="support">Support</button>
+      <button data-f="variants">Variants</button>
+      <button data-f="limited">Phone-only</button>
+    </div>
     <div class="spacer"></div>
+    <select id="tagFilter" title="Filter by tag"><option value="">All tags</option></select>
+    <select id="sort" title="Sort">
+      <option value="name">Name</option>
+      <option value="updated">Recently updated</option>
+      <option value="size">Largest</option>
+    </select>
     <input type="search" id="search" placeholder="Search apps, packages, tags">
   </div>
   <div id="apps"></div>
@@ -299,6 +365,19 @@
         <div class="req-list" id="fReq"></div>
         <div class="hint">The phone installs these first.</div>
         <label class="opt" style="margin-top:12px"><input type="checkbox" id="fIsSupport"> This is a support app (needed by other apps)</label>
+
+        <label class="f">Variants</label>
+        <div class="grid2" style="gap:0 12px">
+          <div>
+            <input type="text" id="fVariant" list="variantNames" placeholder="Variant name, e.g. Clone">
+            <datalist id="variantNames"></datalist>
+            <div class="hint">Shown on phones as a choice, e.g. Non-clone / Clone.</div>
+          </div>
+          <div>
+            <select id="fGroup"></select>
+            <div class="hint">Group it with another app: phones show them as one app.</div>
+          </div>
+        </div>
 
         <label class="f">Show only on these phones</label>
         <div class="req-list devices-list" id="fDevices"></div>
@@ -377,31 +456,38 @@ function avatar(el, name, pkg, icon) {
   const [bg, fg] = palette[Math.abs(h) % palette.length];
   el.style.background = bg; el.style.color = fg; el.textContent = (name || '?').trim().charAt(0).toUpperCase();
 }
+// Variant chips: "Clone · variant of YouTube Morphe", or "Variants: Clone" on the group's lead app.
+function variantChips(a) {
+  const members = apps.filter((x) => x.group === a.group && x.package !== a.package);
+  if (!members.length && !a.variant) return [];
+  const out = [];
+  const label = a.variant ? `Variant: ${esc(a.variant)}` : 'Variant';
+  if (a.group !== a.package) out.push(`<span class="chip variant">${label} · of ${esc(nameOf(a.group))}</span>`);
+  else out.push(`<span class="chip variant">${label}${members.length ? ' · with ' + members.map((m) => esc(m.variant || m.name)).join(', ') : ''}</span>`);
+  return out;
+}
 const nameOf = (pkg) => apps.find((a) => a.package === pkg)?.name || pkg;
 
-function render() {
-  const q = $('search').value.trim().toLowerCase();
-  const all = apps.flatMap((a) => a.versions);
-  $('sApps').textContent = apps.length;
-  $('sVersions').textContent = all.filter((v) => v.published).length;
-  $('sDrafts').textContent = all.filter((v) => !v.published).length;
+let filter = 'all';
 
-  const shown = apps.filter((a) => !q || [a.name, a.package, ...(a.tags || [])].some((s) => s.toLowerCase().includes(q)));
-  const list = $('apps');
-  if (!apps.length) { list.innerHTML = '<div class="card empty">No apps yet. Upload your first APK above.</div>'; return; }
-  if (!shown.length) { list.innerHTML = '<div class="card empty">No apps match your search.</div>'; return; }
-  list.innerHTML = '';
-  for (const a of shown) {
-    const el = document.createElement('div');
-    el.className = 'card app';
-    const chips = [
-      a.isSupport ? '<span class="chip support">Support app</span>' : '',
-      ...(a.tags || []).map((t) => `<span class="chip tag">${esc(t)}</span>`),
-      ...(a.devices?.length ? [`<span class="chip device">Only on ${esc(a.devices.join(', '))}</span>`] : []),
-      ...a.support.map((p) => `<span class="chip req">Requires ${esc(nameOf(p))}</span>`),
-      ...a.neededBy.map((p) => `<span class="chip">Used by ${esc(nameOf(p))}</span>`),
-    ].join('');
-    const rows = a.versions.map((v) => `
+const lastUpdate = (a) => Math.max(a.updatedAt || 0, ...a.versions.map((v) => v.createdAt || 0));
+const appSize = (a) => Math.max(0, ...a.versions.map((v) => v.size || 0));
+const isGrouped = (a) => apps.some((x) => x.group === a.group && x.package !== a.package);
+function matches(a, q) {
+  if (q && ![a.name, a.package, a.variant || '', ...(a.tags || [])].some((s) => s.toLowerCase().includes(q))) return false;
+  if ($('tagFilter').value && !(a.tags || []).includes($('tagFilter').value)) return false;
+  switch (filter) {
+    case 'drafts': return a.versions.some((v) => !v.published);
+    case 'published': return a.versions.some((v) => v.published);
+    case 'support': return a.isSupport;
+    case 'variants': return isGrouped(a) || !!a.variant;
+    case 'limited': return (a.devices || []).length > 0;
+    default: return true;
+  }
+}
+
+function versionRows(a) {
+  return a.versions.map((v) => `
       <tr>
         <td class="c-ver" data-label="Version"><strong>${esc(v.versionName)}</strong> <span class="pkg">(${v.versionCode})</span>${v.notes ? `<div class="notes">${esc(v.notes)}</div>` : ''}</td>
         <td class="c-status" data-label="Status">${v.published ? '<span class="chip live">Published</span>' : '<span class="chip draft">Draft</span>'}</td>
@@ -411,42 +497,113 @@ function render() {
         <td data-label="Size">${fmtSize(v.size)}</td>
         <td data-label="Uploaded">${fmtDate(v.createdAt)}</td>
         <td class="c-actions" style="white-space:nowrap">
-          <button class="btn sm" data-edit-ver="${v.id}">${v.published ? 'Edit' : 'Review'}</button>
+          <button class="btn sm" data-edit-ver="${v.id}" data-pkg="${esc(a.package)}">${v.published ? 'Edit' : 'Review'}</button>
           <button class="btn sm danger ghost" data-del-ver="${v.id}">Delete</button>
         </td>
       </tr>`).join('');
-    el.innerHTML = `
+}
+
+function appSection(a, inGroup) {
+  const chips = [
+    a.isSupport ? '<span class="chip support">Support app</span>' : '',
+    ...(a.tags || []).map((t) => `<span class="chip tag">${esc(t)}</span>`),
+    ...(a.devices?.length ? [`<span class="chip device">Only on ${esc(a.devices.join(', '))}</span>`] : []),
+    ...(inGroup ? [] : variantChips(a)),
+    ...a.support.map((p) => `<span class="chip req">Requires ${esc(nameOf(p))}</span>`),
+    ...a.neededBy.map((p) => `<span class="chip">Used by ${esc(nameOf(p))}</span>`),
+  ].join('');
+  return `
+    <section class="${inGroup ? 'variant-sec' : ''}" data-app="${esc(a.package)}">
       <div class="app-head">
         <div class="avatar"></div>
         <div style="flex:1;min-width:0">
+          ${inGroup ? `<div class="variant-name">${esc(a.variant || (a.package === a.group ? 'Main app' : 'Variant'))}</div>` : ''}
           <div class="app-title">${esc(a.name)}</div>
           <div class="pkg">${esc(a.package)}</div>
           ${a.description ? `<div class="desc">${esc(a.description)}</div>` : ''}
           ${chips ? `<div class="chips">${chips}</div>` : ''}
         </div>
         <div class="row app-actions" style="gap:6px">
-          <button class="btn sm" data-edit-app>Edit app</button>
-          <button class="btn sm danger ghost" data-del-app>Delete</button>
+          <button class="btn sm" data-edit-app="${esc(a.package)}">Edit app</button>
+          <button class="btn sm danger ghost" data-del-app="${esc(a.package)}">Delete</button>
         </div>
       </div>
       <div class="tbl"><table>
         <thead><tr><th>Version</th><th>Status</th><th>CPU</th><th>Platform</th><th>Requires</th><th>Size</th><th>Uploaded</th><th></th></tr></thead>
-        <tbody>${rows || '<tr><td colspan="8" class="pkg">No versions</td></tr>'}</tbody>
-      </table></div>`;
-    avatar(el.querySelector('.avatar'), a.name, a.package, a.icon);
-    el.querySelector('[data-edit-app]').onclick = () => openDialog({ pkg: a.package });
-    el.querySelector('[data-del-app]').onclick = async () => {
-      if (!confirmText(`Delete ${a.name} and all ${a.versions.length} uploaded version(s)? Phones will no longer see it. This cannot be undone.`)) return;
-      try { await api('/api/admin/apps/' + a.package, { method: 'DELETE' }); toast(`${a.name} deleted`); await load(); } catch (e) { toast(e.message); }
-    };
-    el.querySelectorAll('[data-edit-ver]').forEach((b) => b.onclick = () => openDialog({ pkg: a.package, versionId: Number(b.dataset.editVer) }));
-    el.querySelectorAll('[data-del-ver]').forEach((b) => b.onclick = async () => {
-      if (!confirmText('Delete this version file? This cannot be undone.')) return;
-      try { await api('/api/admin/versions/' + b.dataset.delVer, { method: 'DELETE' }); toast('Version deleted'); await load(); } catch (e) { toast(e.message); }
-    });
-    list.append(el);
+        <tbody>${versionRows(a) || '<tr><td colspan="8" class="pkg">No versions</td></tr>'}</tbody>
+      </table></div>
+    </section>`;
+}
+
+function render() {
+  const q = $('search').value.trim().toLowerCase();
+  const all = apps.flatMap((a) => a.versions);
+  $('sApps').textContent = apps.length;
+  $('sVersions').textContent = all.filter((v) => v.published).length;
+  $('sDrafts').textContent = all.filter((v) => !v.published).length;
+
+  // Tag filter options from every tag in use.
+  const tags = [...new Set(apps.flatMap((a) => a.tags || []))].sort((x, y) => x.localeCompare(y));
+  const tagSel = $('tagFilter');
+  const keep = tagSel.value;
+  tagSel.innerHTML = '<option value="">All tags</option>' + tags.map((t) => `<option ${t === keep ? 'selected' : ''}>${esc(t)}</option>`).join('');
+  tagSel.hidden = !tags.length;
+
+  // Variants of one app share a card: group by "group", lead app first.
+  const groups = new Map();
+  for (const a of apps) (groups.get(a.group) || groups.set(a.group, []).get(a.group)).push(a);
+  let cards = [...groups.values()].map((members) => {
+    members.sort((x, y) => (x.package === x.group ? -1 : y.package === y.group ? 1 : (x.variant || x.name).localeCompare(y.variant || y.name)));
+    return { lead: members[0], members, shown: members.filter((m) => matches(m, q)) };
+  }).filter((c) => c.shown.length);
+  const sort = $('sort').value;
+  cards.sort((x, y) => sort === 'updated' ? Math.max(...y.members.map(lastUpdate)) - Math.max(...x.members.map(lastUpdate))
+    : sort === 'size' ? Math.max(...y.members.map(appSize)) - Math.max(...x.members.map(appSize))
+    : x.lead.name.localeCompare(y.lead.name));
+
+  $('appCount').textContent = cards.length === groups.size ? `${groups.size}` : `${cards.length} of ${groups.size}`;
+  const list = $('apps');
+  if (!apps.length) { list.innerHTML = '<div class="card empty">No apps yet. Upload your first APK above.</div>'; return; }
+  if (!cards.length) { list.innerHTML = '<div class="card empty">No apps match these filters.</div>'; return; }
+  list.innerHTML = cards.map((c) => {
+    if (c.members.length === 1) return `<div class="card app">${appSection(c.lead, false)}</div>`;
+    return `<div class="card app">
+      <div class="group-head"><span class="chip variant">${c.members.length} variants</span>
+        <span class="count">${c.members.map((m) => esc(m.variant || m.name)).join(' · ')}</span></div>
+      ${c.shown.map((m) => appSection(m, true)).join('')}
+    </div>`;
+  }).join('');
+  for (const sec of list.querySelectorAll('[data-app]')) {
+    const a = apps.find((x) => x.package === sec.dataset.app);
+    avatar(sec.querySelector('.avatar'), a.name, a.package, a.icon);
   }
 }
+
+// One click handler for every card button.
+$('apps').addEventListener('click', async (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.editApp) return openDialog({ pkg: b.dataset.editApp });
+  if (b.dataset.editVer) return openDialog({ pkg: b.dataset.pkg, versionId: Number(b.dataset.editVer) });
+  if (b.dataset.delApp) {
+    const a = apps.find((x) => x.package === b.dataset.delApp);
+    if (!confirmText(`Delete ${a.name} and all ${a.versions.length} uploaded version(s)? Phones will no longer see it. This cannot be undone.`)) return;
+    try { await api('/api/admin/apps/' + a.package, { method: 'DELETE' }); toast(`${a.name} deleted`); await load(); } catch (err) { toast(err.message); }
+  }
+  if (b.dataset.delVer) {
+    if (!confirmText('Delete this version file? This cannot be undone.')) return;
+    try { await api('/api/admin/versions/' + b.dataset.delVer, { method: 'DELETE' }); toast('Version deleted'); await load(); } catch (err) { toast(err.message); }
+  }
+});
+$('filters').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-f]');
+  if (!b) return;
+  filter = b.dataset.f;
+  $('filters').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+  render();
+});
+$('tagFilter').onchange = render;
+$('sort').onchange = render;
 
 // window.confirm is fine in a normal browser tab.
 const confirmText = (t) => window.confirm(t);
@@ -479,6 +636,12 @@ function openDialog({ pkg, versionId = null, upload = null }) {
   $('fDevices').innerHTML = devices.length
     ? devices.map((d) => `<label><input type="checkbox" value="${esc(d.model)}" ${chosen.some((c) => c.toLowerCase() === d.model.toLowerCase()) ? 'checked' : ''}> ${esc(d.model)} <span class="pkg">${esc(d.manufacturer || '')}${d.sdk ? ' · Android ' + esc(ANDROID[d.sdk] || d.sdk) : ''}</span><span class="when">seen ${fmtDate(d.lastSeen)}</span></label>`).join('')
     : '<div class="hint" style="padding:6px 8px">No phones have opened the store yet.</div>';
+  $('fVariant').value = a.variant || '';
+  $('variantNames').innerHTML = [...new Set(apps.map((x) => x.variant).filter(Boolean))].map((v) => `<option value="${esc(v)}">`).join('');
+  const groupOptions = apps.filter((x) => x.package !== a.package && x.group === x.package); // group leads only
+  const currentGroup = a.group !== a.package ? a.group : '';
+  $('fGroup').innerHTML = ['<option value="">Not a variant of another app</option>',
+    ...groupOptions.map((x) => `<option value="${esc(x.package)}" ${x.package === currentGroup ? 'selected' : ''}>Variant of ${esc(x.name)}</option>`)].join('');
   $('fDevicesExtra').value = chosen.filter((c) => !known.some((k) => k.toLowerCase() === c.toLowerCase())).join(', ');
   $('dTitle').textContent = upload ? (upload.isNewApp ? 'New app: review details' : 'New version: review details') : v ? `Version ${v.versionName}` : 'Edit app';
   $('dPkg').textContent = a.package;
@@ -532,6 +695,7 @@ async function saveDialog(publish) {
       name: $('fName').value, description: $('fDesc').value, tags: $('fTags').value,
       support: checkedIn($('fReq')), isSupport: $('fIsSupport').checked,
       devices: [...checkedIn($('fDevices')), ...$('fDevicesExtra').value.split(',').map((x) => x.trim()).filter(Boolean)],
+      variant: $('fVariant').value, group: $('fGroup').value,
     });
     if (s.versionId) {
       await post('/api/admin/versions/' + s.versionId, {

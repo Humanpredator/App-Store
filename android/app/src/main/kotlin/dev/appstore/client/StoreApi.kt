@@ -25,6 +25,10 @@ data class StoreApp(
     val name: String,
     val description: String,
     val tags: List<String>,
+    /** Variant group: apps with the same group show as one app with a variant picker. */
+    val group: String,
+    /** Variant name, e.g. "Clone"; null when the app has none. */
+    val variant: String?,
     /** Logo URL on the store (served behind Access), or null. */
     val iconUrl: String?,
     /** Background colour for an adaptive-icon foreground, ARGB, or null. */
@@ -68,6 +72,8 @@ class StoreApi(
                 name = o.getString("name"),
                 description = o.optString("description"),
                 tags = strings(o, "tags"),
+                group = o.optString("group").ifEmpty { o.getString("package") },
+                variant = o.optString("variant").takeIf { it.isNotBlank() && it != "null" },
                 iconUrl = o.optJSONObject("icon")?.optString("url")?.takeIf { it.isNotEmpty() },
                 iconBackground = o.optJSONObject("icon")?.optString("background")?.takeIf { it.startsWith("#") }
                     ?.let { runCatching { java.lang.Long.parseLong(it.substring(1), 16).toInt() }.getOrNull() },

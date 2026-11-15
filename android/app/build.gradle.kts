@@ -29,8 +29,8 @@ android {
         applicationId = "dev.appstore.client"
         minSdk = 29
         targetSdk = 37
-        versionCode = 6
-        versionName = "1.4.0"
+        versionCode = 10
+        versionName = "1.6.2"
         buildConfigField("String", "STORE_URL", quoted(local.getProperty("store.url")))
         buildConfigField("String", "ACCESS_CLIENT_ID", quoted(local.getProperty("access.client.id")))
         buildConfigField("String", "ACCESS_CLIENT_SECRET", quoted(local.getProperty("access.client.secret")))

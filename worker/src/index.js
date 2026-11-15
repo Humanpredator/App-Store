@@ -8,7 +8,7 @@
 //   Admin API:        GET  /api/admin/apps  everything, including unpublished uploads
 //                     PUT  /api/admin/upload          body = APK bytes   → stored unpublished, details detected
 //                     POST /api/admin/upload-url      {url}              → same, the Worker downloads the APK
-//                     POST /api/admin/apps/<package>  {name, description, tags, support, isSupport}
+//                     POST /api/admin/apps/<package>  {name, description, tags, support, isSupport, devices, group, variant}
 //                     POST /api/admin/versions/<id>   {versionName, minSdk, abis, platforms, notes, published}
 //                     PUT  /api/admin/apps/<package>/icon   body = image → custom logo
 //                     DELETE /api/admin/apps/<package>/icon → back to the APK's own logo
@@ -75,6 +75,9 @@ async function listApps(env, origin, admin, deviceModel) {
         description: a.description,
         tags: parse(a.tags, []),
         devices: parse(a.devices, []),
+        // Variants: apps sharing a group show as one app on phones, with a picker by variant name.
+        group: a.group_key || a.package,
+        variant: a.variant || null,
         icon: a.icon_key ? {
           url: `${origin}/icon/${a.package}?v=${a.updated_at || 0}`,
           background: a.icon_bg == null ? null : '#' + (a.icon_bg >>> 0).toString(16).padStart(8, '0'),
@@ -297,8 +300,20 @@ async function route(req, env, url) {
       const b = await req.json();
       const a = await env.DB.prepare('SELECT * FROM apps WHERE package = ?').bind(r[1]).first();
       if (!a) throw new HttpError(404, 'No such app');
+      // "Variant of" another app: join that app's group (its own group key, or its package).
+      let group = a.group_key;
+      if (b.group !== undefined) {
+        const target = b.group ? String(b.group).trim() : '';
+        if (!target || target === r[1]) group = null;
+        else {
+          const t = await env.DB.prepare('SELECT package, group_key FROM apps WHERE package = ?').bind(target).first();
+          if (!t) throw new HttpError(400, 'The app to group with does not exist');
+          group = t.group_key || t.package;
+          if (group === r[1]) group = null;
+        }
+      }
       await env.DB.prepare(
-        'UPDATE apps SET name = ?, description = ?, tags = ?, devices = ?, support = ?, is_support = ?, updated_at = ? WHERE package = ?')
+        'UPDATE apps SET name = ?, description = ?, tags = ?, devices = ?, support = ?, is_support = ?, group_key = ?, variant = ?, updated_at = ? WHERE package = ?')
         .bind(
           b.name?.trim() || a.name,
           b.description ?? a.description,
@@ -306,8 +321,14 @@ async function route(req, env, url) {
           b.devices !== undefined ? JSON.stringify([...new Set(asList(b.devices).map((d) => d.slice(0, 80)))].slice(0, 20)) : a.devices,
           b.support !== undefined ? JSON.stringify(packages(b.support).filter((p) => p !== r[1])) : a.support,
           b.isSupport !== undefined ? (b.isSupport ? 1 : 0) : a.is_support,
+          group,
+          b.variant !== undefined ? (String(b.variant ?? '').trim().slice(0, 30) || null) : a.variant,
           Date.now(), r[1])
         .run();
+      // An app that led a group and now joins another takes its variants along.
+      if (group && group !== a.group_key) {
+        await env.DB.prepare('UPDATE apps SET group_key = ? WHERE group_key = ?').bind(group, r[1]).run();
+      }
       return json({ ok: true });
     }
 
@@ -338,6 +359,13 @@ async function route(req, env, url) {
       const vs = (await env.DB.prepare('SELECT r2_key FROM versions WHERE package = ?').bind(r[1]).all()).results;
       for (const v of vs) await env.BUCKET.delete(v.r2_key);
       await env.BUCKET.delete(`icons/${r[1]}`);
+      // Variants grouped under this app regroup under the first remaining one.
+      const members = (await env.DB.prepare('SELECT package FROM apps WHERE group_key = ? ORDER BY package').bind(r[1]).all()).results;
+      if (members.length) {
+        const lead = members[0].package;
+        await env.DB.prepare('UPDATE apps SET group_key = NULL WHERE package = ?').bind(lead).run();
+        await env.DB.prepare('UPDATE apps SET group_key = ? WHERE group_key = ?').bind(lead, r[1]).run();
+      }
       await env.DB.batch([
         env.DB.prepare('DELETE FROM versions WHERE package = ?').bind(r[1]),
         env.DB.prepare('DELETE FROM apps WHERE package = ?').bind(r[1]),

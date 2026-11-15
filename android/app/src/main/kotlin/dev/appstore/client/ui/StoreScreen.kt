@@ -33,6 +33,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.ShoppingCart
@@ -65,6 +67,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -102,6 +105,10 @@ fun StoreScreen(vm: StoreViewModel = viewModel()) {
     var filter by rememberSaveable { mutableStateOf(Filter.ALL) }
     var detailsPkg by rememberSaveable { mutableStateOf<String?>(null) }
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    var menuOpen by remember { mutableStateOf(false) }
+    var confirmClear by remember { mutableStateOf(false) }
+    var cacheBytes by remember { mutableStateOf(0L) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
 
     LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
     LifecycleResumeEffect(Unit) {
@@ -117,6 +124,17 @@ fun StoreScreen(vm: StoreViewModel = viewModel()) {
                 title = { Text("App Store") },
                 actions = {
                     IconButton(onClick = { vm.refresh() }) { Icon(Icons.Default.Refresh, contentDescription = "Refresh") }
+                    IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, contentDescription = "More") }
+                    androidx.compose.material3.DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text("Clear downloads & cache") },
+                            leadingIcon = { Icon(Icons.Default.Delete, null) },
+                            onClick = {
+                                menuOpen = false
+                                scope.launch { cacheBytes = vm.cacheSize(); confirmClear = true }
+                            },
+                        )
+                    }
                 },
                 scrollBehavior = scroll,
             )
@@ -155,6 +173,20 @@ fun StoreScreen(vm: StoreViewModel = viewModel()) {
             },
             confirmButton = { Button(onClick = vm::confirmSupport) { Text("Install all") } },
             dismissButton = { TextButton(onClick = vm::dismissSupport) { Text("Cancel") } },
+        )
+    }
+
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            icon = { Icon(Icons.Default.Delete, null) },
+            title = { Text("Clear downloads & cache?") },
+            text = {
+                Text("Frees ${formatSize(cacheBytes).let { if (it == "?") "0 KB" else it }}: leftover APK downloads, and the saved store list and logos. " +
+                    "Your installed apps and skipped updates are not touched. The store list downloads again next time.")
+            },
+            confirmButton = { Button(onClick = { confirmClear = false; vm.clearCache() }) { Text("Clear") } },
+            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
         )
     }
 
@@ -230,11 +262,11 @@ private fun StoreList(
         }
         if (main.isNotEmpty() && filter != Filter.SUPPORT) {
             if (support.isNotEmpty()) item { SectionHeader("Apps") }
-            items(main, key = { it.app.packageName }) { AppCard(it, state, vm, onOpenDetails) }
+            items(main.groupedByVariant(), key = { it.first().app.group }) { GroupCard(it, state, vm, onOpenDetails) }
         }
         if (support.isNotEmpty()) {
             if (main.isNotEmpty() || filter == Filter.ALL) item { SectionHeader("Support apps") }
-            items(support, key = { it.app.packageName }) { AppCard(it, state, vm, onOpenDetails) }
+            items(support.groupedByVariant(), key = { it.first().app.group }) { GroupCard(it, state, vm, onOpenDetails) }
         }
         if (hiddenCount > 0 || state.showIncompatible) {
             item { IncompatibleFooter(state, hiddenCount, vm) }
@@ -308,8 +340,34 @@ private fun SectionHeader(text: String) {
     )
 }
 
+/** Apps that are variants of each other (same group), in list order. */
+private fun List<AppItem>.groupedByVariant(): List<List<AppItem>> = groupBy { it.app.group }.values.toList()
+
+/**
+ * One card per app; variants (e.g. Non-clone / Clone) share a card with a picker. The picker starts on the
+ * variant with an update, else an installed one, else the group's main app.
+ */
 @Composable
-private fun AppCard(item: AppItem, state: UiState, vm: StoreViewModel, onOpenDetails: (String) -> Unit) {
+private fun GroupCard(variants: List<AppItem>, state: UiState, vm: StoreViewModel, onOpenDetails: (String) -> Unit) {
+    if (variants.size == 1) { AppCard(variants[0], state, vm, onOpenDetails); return }
+    val lead = variants.firstOrNull { it.app.packageName == it.app.group } ?: variants.first()
+    val default = variants.firstOrNull { it.state == AppState.UPDATE }
+        ?: variants.firstOrNull { it.installedCode != null } ?: lead
+    var selectedPkg by rememberSaveable(lead.app.group) { mutableStateOf(default.app.packageName) }
+    val selected = variants.firstOrNull { it.app.packageName == selectedPkg } ?: default
+    AppCard(selected, state, vm, onOpenDetails, title = lead.app.name, variants = variants, onSelectVariant = { selectedPkg = it })
+}
+
+@Composable
+private fun AppCard(
+    item: AppItem,
+    state: UiState,
+    vm: StoreViewModel,
+    onOpenDetails: (String) -> Unit,
+    title: String = item.app.name,
+    variants: List<AppItem> = emptyList(),
+    onSelectVariant: (String) -> Unit = {},
+) {
     val app = item.app
     val progress = state.progress[app.packageName]
     ElevatedCard(
@@ -322,7 +380,7 @@ private fun AppCard(item: AppItem, state: UiState, vm: StoreViewModel, onOpenDet
                 AppIcon(item, 52)
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(app.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
                         subtitle(item),
                         style = MaterialTheme.typography.bodySmall,
@@ -334,10 +392,36 @@ private fun AppCard(item: AppItem, state: UiState, vm: StoreViewModel, onOpenDet
                 Spacer(Modifier.width(8.dp))
                 ActionButton(item, progress, vm)
             }
+            if (item.state == AppState.UPDATE && progress == null) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = { vm.skipUpdate(app) }) { Text("Skip ${app.latest?.versionName ?: "this update"}") }
+                }
+            }
+            if (variants.size > 1) VariantPicker(variants, item, state, onSelectVariant)
             Tags(item, state)
             AnimatedVisibility(progress != null) {
                 progress?.let { ProgressLine(it) }
             }
+        }
+    }
+}
+
+@Composable
+private fun VariantPicker(variants: List<AppItem>, selected: AppItem, state: UiState, onSelect: (String) -> Unit) {
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 12.dp)) {
+        items(variants, key = { it.app.packageName }) { v ->
+            val busy = state.progress.containsKey(v.app.packageName)
+            FilterChip(
+                selected = v.app.packageName == selected.app.packageName,
+                onClick = { onSelect(v.app.packageName) },
+                label = { Text(v.app.variant ?: v.app.name) },
+                leadingIcon = when {
+                    busy -> ({ CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp) })
+                    v.state == AppState.UPDATE -> ({ Icon(Icons.Default.Refresh, null, Modifier.size(16.dp)) })
+                    v.installedCode != null -> ({ Icon(Icons.Default.CheckCircle, null, Modifier.size(16.dp)) })
+                    else -> null
+                },
+            )
         }
     }
 }
@@ -361,6 +445,7 @@ private fun subtitle(item: AppItem): String {
     val v = item.app.latest ?: return "No version uploaded"
     return when (item.state) {
         AppState.UPDATE -> "${item.installedName ?: "?"} → ${v.versionName} · ${formatSize(v.size)}"
+        AppState.SKIPPED -> "Installed · v${item.installedName ?: "?"} · ${v.versionName} skipped"
         AppState.INSTALLED -> "Installed · v${item.installedName ?: v.versionName}"
         AppState.INCOMPATIBLE -> item.app.incompatibleReason ?: "Not for this device"
         else -> "v${v.versionName} · ${formatSize(v.size)}"
@@ -374,7 +459,7 @@ private fun ActionButton(item: AppItem, progress: Progress?, vm: StoreViewModel)
         progress != null -> CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp)
         item.state == AppState.NOT_INSTALLED -> Button(onClick = { vm.install(item.app) }) { Text("Install") }
         item.state == AppState.UPDATE -> FilledTonalButton(onClick = { vm.install(item.app) }) { Text("Update") }
-        item.state == AppState.INSTALLED -> {
+        item.state == AppState.INSTALLED || item.state == AppState.SKIPPED -> {
             val launch = remember(item.app.packageName, item.installedCode) {
                 context.packageManager.getLaunchIntentForPackage(item.app.packageName)
             }
@@ -391,6 +476,7 @@ private fun Tags(item: AppItem, state: UiState) {
     val app = item.app
     val tags = buildList {
         if (app.isSupport) add(Tag("Support app", TagKind.SUPPORT))
+        app.variant?.let { add(Tag("Variant: $it", TagKind.INFO)) }
         app.tags.forEach { add(Tag(it, TagKind.TAG)) }
         val missing = app.support.filter { state.item(it)?.installedCode == null }
         if (app.support.isNotEmpty()) add(
@@ -487,6 +573,11 @@ private fun DetailsSheet(item: AppItem, state: UiState, vm: StoreViewModel, onDi
                 }
             }
             state.progress[app.packageName]?.let { ProgressLine(it) }
+            if (state.progress[app.packageName] == null) when (item.state) {
+                AppState.UPDATE -> TextButton(onClick = { vm.skipUpdate(app) }) { Text("Skip this update (${v?.versionName})") }
+                AppState.SKIPPED -> TextButton(onClick = { vm.unskipUpdate(app) }) { Text("Don't skip ${v?.versionName}") }
+                else -> Unit
+            }
 
             if (app.description.isNotBlank()) {
                 Spacer(Modifier.height(20.dp))
@@ -559,6 +650,7 @@ private fun ActionButtonWide(item: AppItem, progress: Progress?, vm: StoreViewMo
         progress != null -> FilledTonalButton(onClick = {}, enabled = false, modifier = mod) { Text(progress.label + "…") }
         item.state == AppState.NOT_INSTALLED -> Button(onClick = { vm.install(item.app) }, modifier = mod) { Text("Install") }
         item.state == AppState.UPDATE -> Button(onClick = { vm.install(item.app) }, modifier = mod) { Text("Update") }
+        item.state == AppState.SKIPPED -> FilledTonalButton(onClick = { vm.install(item.app) }, modifier = mod) { Text("Update anyway") }
         item.state == AppState.INSTALLED -> {
             val launch = context.packageManager.getLaunchIntentForPackage(item.app.packageName)
             FilledTonalButton(onClick = { launch?.let(context::startActivity) }, enabled = launch != null, modifier = mod) { Text("Open") }
@@ -620,6 +712,7 @@ private fun formatSize(bytes: Long) = when {
 }
 
 private fun androidName(api: Int) = when (api) {
+    21 -> "5.0"; 22 -> "5.1"; 23 -> "6"; 24 -> "7.0"; 25 -> "7.1"; 26 -> "8.0"; 27 -> "8.1"; 28 -> "9"
     29 -> "10"; 30 -> "11"; 31 -> "12"; 32 -> "12L"; 33 -> "13"; 34 -> "14"; 35 -> "15"; 36 -> "16"; 37 -> "17"
-    else -> if (api < 29) "API $api" else "API $api"
-} + if (api in 29..37) "+" else ""
+    else -> "API $api"
+} + if (api in 21..37) "+" else ""
