@@ -171,7 +171,7 @@
   .filters button.on { background: var(--primary-soft); border-color: var(--primary); color: var(--primary-soft-ink); font-weight: 600; }
 
   /* ---- Variant groups: one card, a section per variant ---- */
-  .group-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+  .group-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; flex-wrap: wrap; }
   .group-head .count { font-size: 12px; color: var(--muted); }
   .variant-sec { border-top: 1px dashed var(--line); padding-top: 12px; margin-top: 12px; }
   .variant-sec:first-of-type { border-top: 0; padding-top: 4px; margin-top: 0; }
@@ -257,6 +257,10 @@
   }
 
   /* ---- Read-only app view ---- */
+  .main-badge { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: .03em; text-transform: none; padding: 1px 8px; border-radius: 99px; background: var(--green-soft); color: var(--green-ink); border: 1px solid color-mix(in srgb, var(--green-ink) 40%, transparent); }
+  .variant-label { color: var(--violet-ink); }
+  .btn.set-main { background: var(--amber-soft); color: var(--amber-ink); border-color: color-mix(in srgb, var(--amber-ink) 45%, transparent); }
+  .btn.set-main:hover { background: color-mix(in srgb, var(--amber-ink) 22%, var(--surface)); border-color: var(--amber-ink); }
   .title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .title-row .btn.sm { padding: 2px 8px; font-size: 12px; }
   .link-title { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; font-size: 14.5px; color: var(--text); cursor: pointer; text-align: left; }
@@ -801,10 +805,10 @@ function appSection(a, inGroup) {
       <div class="app-head">
         <div class="avatar"></div>
         <div style="flex:1;min-width:0">
-          ${inGroup ? `<div class="variant-name">${esc(a.variant || (a.package === a.group ? 'Main app' : 'Variant'))}</div>` : ''}
+          ${inGroup ? `<div class="variant-name"><span class="variant-label">${esc(a.variant || 'Variant')}</span></div>` : ''}
           <div class="title-row">
             <button type="button" class="app-title link-title" data-view-app="${esc(a.package)}" title="View ${esc(a.name)}">${esc(a.name)}</button>
-            ${inGroup && a.package !== a.group ? `<button class="btn sm primary" data-make-main="${esc(a.package)}" title="Show this as the main app of the group">★ Make main</button>` : ''}
+            ${inGroup && a.package !== a.group ? `<button class="btn sm set-main" data-make-main="${esc(a.package)}" title="Show this as the main app of the group">Set Main App</button>` : ''}
           </div>
           <div class="pkg">${esc(a.package)}</div>
           ${a.description ? `<div class="desc">${esc(a.description)}</div>` : ''}
@@ -858,7 +862,8 @@ function render() {
     if (c.members.length === 1) return `<div class="card app">${appSection(c.lead, false)}</div>`;
     return `<div class="card app">
       <div class="group-head"><span class="chip variant">${c.members.length} variants</span>
-        <span class="count">${c.members.map((m) => esc(m.variant || m.name)).join(' · ')}</span></div>
+        <span class="count">${c.members.map((m) => esc(m.variant || m.name)).join(' · ')}</span>
+        <span class="chip variant">★ Main App: ${esc(c.lead.name)}</span></div>
       ${c.shown.map((m) => appSection(m, true)).join('')}
     </div>`;
   }).join('');
@@ -920,7 +925,7 @@ function openView(pkg) {
     a.description ? `<p class="view-text">${esc(a.description)}</p>` : '',
     sec('Support', (a.info?.notes ? `<div class="view-text">${esc(a.info.notes)}</div>` : '') +
       (a.info?.links?.length ? `<div class="view-links">${a.info.links.map((l) => `<a class="btn sm" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.label)} ↗</a>`).join('')}</div>` : '')),
-    sec('Variants', group.length > 1 ? group.map((x) => `<div class="compat-row"><span>${esc(x.name)}</span> ${x.package === x.group ? '<span class="chip live">Main app</span>' : ''} ${x.variant ? `<span class="chip variant">${esc(x.variant)}</span>` : ''}<span class="why">${esc(x.package)}</span></div>`).join('') : ''),
+    sec('Variants', group.length > 1 ? group.map((x) => `<div class="compat-row"><span>${esc(x.name)}</span> ${x.package === x.group ? '<span class="chip variant">★ Main App</span>' : ''} ${x.variant ? `<span class="chip variant">${esc(x.variant)}</span>` : ''}<span class="why">${esc(x.package)}</span></div>`).join('') : ''),
     sec('Required apps', a.support.length ? a.support.map((p) => `<div class="compat-row"><span>${esc(nameOf(p))}</span><span class="why">${esc(p)}</span></div>`).join('') : ''),
     sec('Used by', a.neededBy.length ? a.neededBy.map((p) => `<div class="compat-row"><span>${esc(nameOf(p))}</span><span class="why">${esc(p)}</span></div>`).join('') : ''),
     sec('On your devices', deviceRows),
@@ -949,7 +954,7 @@ $('apps').addEventListener('click', async (e) => {
     try { await api('/api/admin/apps/' + a.package, { method: 'DELETE' }); toast(`${a.name} deleted`); await load(); } catch (err) { toast(err.message); }
   }
   if (b.dataset.makeMain) {
-    try { await api(`/api/admin/apps/${b.dataset.makeMain}/make-main`, { method: 'POST' }); toast(`${nameOf(b.dataset.makeMain)} is now the main app`); await load(); }
+    try { await api(`/api/admin/apps/${b.dataset.makeMain}/make-main`, { method: 'POST' }); toast(`${nameOf(b.dataset.makeMain)} is now the Main App`); await load(); }
     catch (err) { toast(err.message); }
     return;
   }
