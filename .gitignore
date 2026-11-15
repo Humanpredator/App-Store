@@ -1,0 +1,22 @@
+# Secrets and personal settings: never commit
+**/local.properties
+**/keystore.properties
+*.keystore
+*.jks
+worker/.dev.vars
+worker/wrangler.toml
+
+# Build output and tools
+**/build/
+**/.gradle/
+.idea/
+*.iml
+node_modules/
+.wrangler/
+*.apk
+*.aab
+
+# Local working files
+research/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,20 @@
+name = "app-store"
+main = "src/index.js"
+compatibility_date = "2026-10-01"
+
+# The admin page is bundled as text.
+[[rules]]
+type = "Text"
+globs = ["**/*.html"]
+fallthrough = true
+
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "app-store-apks"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "app-store"
+database_id = "YOUR_D1_DATABASE_ID"   # from: npx wrangler d1 create app-store
+
+# No auth in the Worker: Cloudflare Access protects every route.

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Window theme only; the UI itself is Material 3 in Compose. -->
+    <style name="Theme.AppStore" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/window_bg</item>
+    </style>
+    <color name="window_bg">#FFFBFBFF</color>
+    <color name="ic_launcher_bg">#FF2F5BD8</color>
+</resources>

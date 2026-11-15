@@ -1,0 +1,5 @@
+node_modules/
+.wrangler/
+.dev.vars
+# Your own Cloudflare settings (database id). Copy wrangler.example.toml to start.
+wrangler.toml
