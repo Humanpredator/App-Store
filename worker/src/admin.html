@@ -305,6 +305,22 @@
   .menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
   @media (hover: none) { .ibtn { border-color: var(--btn-line); background: var(--surface2); } }
 
+  /* ---- Colour per action, always visible (not just on hover) ---- */
+  :root { --blue-soft: #e6edff; --blue-ink: #2f5bd8; --green-btn: #e3f6ea; --green-btn-ink: #12703b; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+    --blue-soft: #1c2b52; --blue-ink: #8fb0ff; --green-btn: #123522; --green-btn-ink: #7ddca2; } }
+  .ibtn { border-color: var(--btn-line); background: var(--surface2); color: var(--text); }
+  .ibtn.edit, .btn.edit { background: var(--blue-soft); color: var(--blue-ink); border-color: color-mix(in srgb, var(--blue-ink) 45%, transparent); }
+  .ibtn.edit:hover, .btn.edit:hover { background: color-mix(in srgb, var(--blue-ink) 25%, var(--surface)); border-color: var(--blue-ink); color: var(--blue-ink); }
+  .ibtn.dl { background: var(--green-btn); color: var(--green-btn-ink); border-color: color-mix(in srgb, var(--green-btn-ink) 45%, transparent); }
+  .ibtn.dl:hover { background: color-mix(in srgb, var(--green-btn-ink) 25%, var(--surface)); border-color: var(--green-btn-ink); color: var(--green-btn-ink); }
+  .ibtn.danger { background: var(--red-soft); color: var(--red); border-color: color-mix(in srgb, var(--red) 45%, transparent); }
+  .ibtn.danger:hover { background: color-mix(in srgb, var(--red) 25%, var(--surface)); border-color: var(--red); color: var(--red); }
+  .ibtn.more { background: var(--surface); color: var(--text); border-color: var(--btn-line-hover); }
+  .ibtn.more:hover { background: var(--btn-hover); border-color: var(--text); }
+  .row-actions { gap: 6px; }
+  .btn.edit svg, .ibtn svg { stroke-width: 2.2; }
+
   /* Buttons and boxes set their own display; [hidden] must still hide them. */
   [hidden] { display: none !important; }
 
@@ -822,8 +838,8 @@ function versionRows(a) {
         <td class="c-actions" style="white-space:nowrap">
           <div class="row-actions">
             ${v.published ? '' : `<button class="btn sm primary" data-edit-ver="${v.id}" data-pkg="${esc(a.package)}">Review</button>`}
-            <a class="ibtn" href="${esc(v.url)}" download title="Download this version" aria-label="Download">${ICONS.download}</a>
-            ${v.published ? `<button class="ibtn" data-edit-ver="${v.id}" data-pkg="${esc(a.package)}" title="Edit this version" aria-label="Edit">${ICONS.edit}</button>` : ''}
+            <a class="ibtn dl" href="${esc(v.url)}" download title="Download this version" aria-label="Download">${ICONS.download}</a>
+            ${v.published ? `<button class="ibtn edit" data-edit-ver="${v.id}" data-pkg="${esc(a.package)}" title="Edit this version" aria-label="Edit">${ICONS.edit}</button>` : ''}
             <button class="ibtn danger" data-del-ver="${v.id}" title="Delete this version" aria-label="Delete">${ICONS.trash}</button>
           </div>
         </td>
@@ -855,9 +871,9 @@ function appSection(a, inGroup) {
           ${chips ? `<div class="chips">${chips}</div>` : ''}
         </div>
         <div class="row app-actions" style="gap:6px">
-          <button class="btn sm" data-edit-app="${esc(a.package)}">${ICONS.edit} Edit</button>
+          <button class="btn sm edit" data-edit-app="${esc(a.package)}">${ICONS.edit} Edit</button>
           <div class="menu-wrap">
-            <button class="ibtn" data-menu="${esc(a.package)}" title="More" aria-label="More actions" aria-haspopup="menu">${ICONS.dots}</button>
+            <button class="ibtn more" data-menu="${esc(a.package)}" title="More" aria-label="More actions" aria-haspopup="menu">${ICONS.dots}</button>
             <div class="menu" role="menu" hidden>
               <button role="menuitem" data-view-app="${esc(a.package)}">${ICONS.eye} View details</button>
               ${(() => { const v = a.versions.filter((x) => x.published).sort((x, y) => y.versionCode - x.versionCode)[0];
