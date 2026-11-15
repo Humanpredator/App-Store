@@ -12,7 +12,8 @@ CREATE TABLE IF NOT EXISTS apps (
   icon_custom INTEGER NOT NULL DEFAULT 0, -- 1 = uploaded by hand
   devices     TEXT NOT NULL DEFAULT '[]', -- JSON array of device models allowed to see the app; [] = all
   group_key   TEXT,                       -- package of the app this one is a variant of; null = its own group
-  variant     TEXT,                       -- variant name, e.g. "Clone"
+  variant     TEXT,                       -- variant name (Pascal-Case), e.g. "Clone"
+  info        TEXT NOT NULL DEFAULT '{}', -- support details JSON {notes, links: [{label, url}]}
   updated_at  INTEGER
 );
 
@@ -42,5 +43,18 @@ CREATE TABLE IF NOT EXISTS devices (
   manufacturer TEXT,
   sdk          INTEGER,
   abis         TEXT,
+  last_seen    INTEGER
+);
+CREATE TABLE IF NOT EXISTS registered_devices (
+  id           TEXT PRIMARY KEY,  -- random id the phone app creates once
+  name         TEXT,              -- custom name set in the admin page, e.g. "Kalai's Pixel"
+  model        TEXT,
+  manufacturer TEXT,
+  sdk          INTEGER,
+  abis         TEXT NOT NULL DEFAULT '[]',
+  platform     TEXT,              -- phone / tv / wear / auto
+  details      TEXT NOT NULL DEFAULT '{}', -- everything else the phone reported (JSON)
+  app_version  TEXT,
+  first_seen   INTEGER,
   last_seen    INTEGER
 );

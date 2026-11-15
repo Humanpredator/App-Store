@@ -16,6 +16,7 @@
     --red: #d1342f; --red-soft: #fdeceb; --violet-soft: #efe9ff; --violet-ink: #5b35c9;
     --shadow: 0 1px 2px rgba(16,24,40,.06), 0 1px 3px rgba(16,24,40,.08);
     --radius: 14px;
+    --btn-line: #cfd4dc; --btn-line-hover: #9aa3b2; --btn-hover: #e8ebf0;
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
@@ -24,6 +25,7 @@
       --green-soft: #12301f; --green-ink: #7ddca2; --amber-soft: #352a0d; --amber-ink: #f4c766;
       --red: #ff7b73; --red-soft: #3a1715; --violet-soft: #2a2045; --violet-ink: #c3b1ff;
       --shadow: 0 1px 2px rgba(0,0,0,.4);
+      --btn-line: #3d4452; --btn-line-hover: #5b6476; --btn-hover: #2a303a;
     }
   }
   * { box-sizing: border-box; }
@@ -127,23 +129,6 @@
   .kv { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-top: 10px; }
   .kv div { background: var(--surface2); border-radius: 10px; padding: 8px 10px; }
   .kv b { display: block; font-size: 11.5px; color: var(--muted); font-weight: 600; }
-  /* Wide screens: header, stats, upload and search stay put; only the app list scrolls. */
-  @media (min-width: 720px) and (min-height: 640px) {
-    html, body { height: 100%; }
-    body { display: flex; flex-direction: column; overflow: hidden; }
-    header { position: static; flex: none; }
-    main { flex: 1; min-height: 0; width: 100%; display: flex; flex-direction: column; padding-bottom: 0; }
-    main > .stats, main > .upload, main > .toolbar { flex: none; }
-    .stats { margin-bottom: 12px; }
-    .stat { padding: 10px 14px; }
-    .stat .n { font-size: 21px; }
-    .upload { padding: 14px 16px; margin-bottom: 14px; }
-    .upload .tabs { margin-bottom: 10px; }
-    .drop { padding: 16px; }
-    #apps { flex: 1; min-height: 0; overflow-y: auto; padding: 2px 4px 32px 0; margin-right: -4px; scrollbar-gutter: stable; }
-    #apps::-webkit-scrollbar { width: 10px; }
-    #apps::-webkit-scrollbar-thumb { background: var(--line); border-radius: 99px; border: 2px solid var(--bg); }
-  }
   /* ---- Compact density ---- */
   body { font-size: 13.5px; }
   .bar { padding: 10px 16px; }
@@ -191,6 +176,107 @@
   .variant-sec { border-top: 1px dashed var(--line); padding-top: 12px; margin-top: 12px; }
   .variant-sec:first-of-type { border-top: 0; padding-top: 4px; margin-top: 0; }
   .variant-name { font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--violet-ink); }
+
+  /* ---- Apps / Devices switch ---- */
+  .view-tabs { display: inline-flex; background: var(--surface2); border-radius: 10px; padding: 3px; }
+  .view-tabs button { border: 0; background: transparent; padding: 5px 12px; border-radius: 8px; cursor: pointer; font-weight: 600; color: var(--muted); font-size: 14px; }
+  .view-tabs button.on { background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
+  .view-tabs .count { font-size: 12px; color: var(--muted); font-weight: 500; }
+
+  /* ---- Device cards ---- */
+  .dev-icon { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; background: var(--primary-soft); color: var(--primary-soft-ink); flex: none; }
+  .dev-icon svg { width: 20px; height: 20px; }
+  .dev-name { display: flex; gap: 6px; align-items: center; }
+  .dev-name input { width: min(340px, 100%); max-width: none; padding: 4px 8px; font-weight: 600; }
+  .specs { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; margin-top: 10px; }
+  .specs div { background: var(--surface2); border-radius: 8px; padding: 6px 9px; font-size: 12.5px; min-width: 0; overflow-wrap: anywhere; }
+  .specs b { display: block; font-size: 10.5px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
+  details.compat { margin-top: 10px; }
+  details.compat summary { cursor: pointer; font-size: 13px; font-weight: 600; }
+  .compat-list { margin-top: 6px; display: grid; gap: 4px; }
+  .compat-row { display: flex; gap: 8px; align-items: center; font-size: 12.5px; padding: 5px 8px; border-radius: 8px; background: var(--surface2); }
+  .compat-row .avatar { width: 22px; height: 22px; border-radius: 6px; font-size: 11px; }
+  .compat-row .why { margin-left: auto; color: var(--muted); text-align: right; }
+  .ok { color: var(--green-ink); font-weight: 600; }
+  .bad { color: var(--red); font-weight: 600; }
+  .devices-list .compat-tag { margin-left: auto; font-size: 11.5px; }
+
+  /* ---- App shell: sidebar + page ---- */
+  html, body { height: 100%; }
+  body { overflow: hidden; }
+  .shell { display: grid; grid-template-columns: 220px minmax(0, 1fr); height: 100%; }
+  .nav { background: var(--surface); border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 14px 10px; gap: 14px; min-height: 0; }
+  .brand { display: flex; align-items: center; gap: 10px; padding: 2px 6px 8px; }
+  .brand b { display: block; font-size: 15px; }
+  .brand span { font-size: 12px; color: var(--muted); }
+  .nav nav { display: grid; gap: 2px; }
+  .nav nav button { display: flex; align-items: center; gap: 10px; width: 100%; border: 0; background: transparent; padding: 9px 10px; border-radius: 10px; cursor: pointer; color: var(--muted); font-weight: 600; font-size: 14px; text-align: left; }
+  .nav nav button svg { width: 18px; height: 18px; flex: none; }
+  .nav nav button .count { margin-left: auto; font-size: 12px; font-weight: 600; background: var(--surface2); border-radius: 99px; padding: 0 8px; }
+  .nav nav button:hover { background: var(--surface2); color: var(--text); }
+  .nav nav button.on { background: var(--primary-soft); color: var(--primary-soft-ink); }
+  .nav-stats { margin-top: auto; font-size: 12.5px; color: var(--muted); display: grid; gap: 4px; padding: 10px; border-top: 1px solid var(--line); }
+  .nav-stats b { color: var(--text); }
+  .page { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; }
+  .topbar { display: flex; align-items: center; gap: 10px; padding: 12px 18px; border-bottom: 1px solid var(--line); background: var(--bg); }
+  .topbar h1 { margin: 0; font-size: 18px; }
+  .topbar .sub { color: var(--muted); font-size: 12.5px; }
+  .topbar .title { min-width: 0; }
+  .topbar .sub, .topbar h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .icon-btn { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); cursor: pointer; color: var(--text); flex: none; }
+  .icon-btn svg { width: 18px; height: 18px; }
+  .icon-btn:hover { background: var(--surface2); }
+  .menu-btn { display: none; }
+  .plus { font-size: 17px; line-height: 1; }
+  .page > .toolbar { padding: 12px 18px 0; margin: 0; }
+  #apps { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 18px 40px; }
+  .scrim { display: none; }
+  dialog.small { width: min(560px, calc(100vw - 32px)); }
+  dialog .dlg-head .spacer { flex: 1; }
+  .steps { margin: 4px 0 0; padding-left: 20px; display: grid; gap: 8px; font-size: 13.5px; }
+  .variant-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+  .link-row { display: grid; grid-template-columns: 1fr 2fr auto; gap: 8px; margin-top: 8px; }
+  .name-hint { font-family: ui-monospace, Consolas, monospace; }
+
+  @media (max-width: 900px) {
+    .shell { grid-template-columns: minmax(0, 1fr); }
+    .nav { position: fixed; z-index: 40; top: 0; bottom: 0; left: 0; width: 260px; transform: translateX(-105%); transition: transform .2s; box-shadow: 0 0 40px rgba(0,0,0,.35); }
+    .nav.open { transform: none; }
+    .scrim { display: block; position: fixed; inset: 0; z-index: 39; background: rgba(10,12,16,.45); opacity: 0; pointer-events: none; transition: opacity .2s; }
+    .scrim.open { opacity: 1; pointer-events: auto; }
+    .menu-btn { display: grid; }
+    .topbar { padding: 10px 12px; }
+    .topbar .sub { display: none; }
+    .page > .toolbar { padding: 10px 12px 0; }
+    #apps { padding: 10px 12px 40px; }
+  }
+  @media (max-width: 520px) {
+    #addLabel { display: none; }
+    .variant-row, .link-row { grid-template-columns: 1fr; }
+    .link-row { border: 1px solid var(--line); border-radius: 10px; padding: 8px; }
+  }
+
+  /* ---- Read-only app view ---- */
+  .link-title { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; font-size: 14.5px; color: var(--text); cursor: pointer; text-align: left; }
+  .link-title:hover { color: var(--primary); text-decoration: underline; }
+  .view-hero { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 4px 0 6px; }
+  .dl-row { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 10px; margin-top: 6px; }
+  .dl-row .meta { flex: 1; min-width: 0; font-size: 12.5px; color: var(--muted); }
+  .dl-row .meta b { color: var(--text); font-size: 13.5px; }
+  .view-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  .view-text { white-space: pre-wrap; font-size: 13.5px; }
+  a.btn { text-decoration: none; color: inherit; }
+  a.btn.primary { color: var(--primary-ink); }
+
+  /* ---- Action buttons: clearly visible on the dark background ---- */
+  .btn { background: var(--surface2); border-color: var(--btn-line); color: var(--text); }
+  .btn:hover { background: var(--btn-hover); border-color: var(--btn-line-hover); }
+  .btn.primary { background: var(--primary); border-color: var(--primary); color: var(--primary-ink); font-weight: 600; }
+  .btn.primary:hover { filter: brightness(1.08); background: var(--primary); }
+  .btn.danger, .btn.danger.ghost { color: var(--red); background: var(--red-soft); border-color: color-mix(in srgb, var(--red) 35%, transparent); }
+  .btn.danger:hover { background: color-mix(in srgb, var(--red) 22%, var(--surface)); border-color: var(--red); }
+  .btn.ghost:not(.danger) { background: transparent; border-color: var(--btn-line); }
+  .btn.sm { font-weight: 600; }
 
   /* Buttons and boxes set their own display; [hidden] must still hide them. */
   [hidden] { display: none !important; }
@@ -269,65 +355,105 @@
 </style>
 </head>
 <body>
-<header>
-  <div class="bar">
-    <div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8h12l-1 12H7L6 8z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/><path d="M12 11v6M9.5 14.5 12 17l2.5-2.5"/></svg></div>
-    <div><h1>App Store Admin</h1><div class="sub">Upload, review and publish apps for your phones</div></div>
-    <div class="spacer"></div>
-    <button class="btn" id="refresh">Refresh</button>
-  </div>
-</header>
-
-<main>
-  <div class="stats">
-    <div class="card stat"><div class="n" id="sApps">–</div><div class="l">Apps</div></div>
-    <div class="card stat"><div class="n" id="sVersions">–</div><div class="l">Published versions</div></div>
-    <div class="card stat"><div class="n" id="sDrafts">–</div><div class="l">Waiting for review</div></div>
-  </div>
-
-  <section class="card upload">
-    <div class="row" style="justify-content:space-between">
-      <div class="tabs"><button id="tabFile" class="on">Upload APK</button><button id="tabUrl">From URL</button></div>
+<div class="shell">
+  <aside class="nav" id="nav">
+    <div class="brand"><div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8h12l-1 12H7L6 8z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/><path d="M12 11v6M9.5 14.5 12 17l2.5-2.5"/></svg></div><div><b>App Store</b><span>Admin</span></div></div>
+    <nav id="viewTabs">
+      <button data-view="apps" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><span>Apps</span><span class="count" id="appCount"></span></button>
+      <button data-view="devices"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></svg><span>Devices</span><span class="count" id="deviceCount"></span></button>
+    </nav>
+    <div class="nav-stats">
+      <div><b id="sApps">–</b> apps</div>
+      <div><b id="sVersions">–</b> published versions</div>
+      <div><b id="sDrafts">–</b> waiting for review</div>
     </div>
+  </aside>
+  <div class="scrim" id="scrim"></div>
+
+  <div class="page">
+    <header class="topbar">
+      <button class="icon-btn menu-btn" id="menuBtn" title="Menu" aria-label="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+      <div class="title"><h1 id="pageTitle">Apps</h1><div class="sub" id="pageSub">Upload, review and publish apps for your phones</div></div>
+      <div class="spacer"></div>
+      <button class="icon-btn" id="refresh" title="Refresh" aria-label="Refresh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg></button>
+      <button class="btn primary" id="addBtn"><span class="plus">+</span> <span id="addLabel">Add app</span></button>
+    </header>
+
+    <div class="toolbar">
+      <div class="filters" id="filters">
+        <button data-f="all" class="on">All</button>
+        <button data-f="drafts">Drafts</button>
+        <button data-f="published">Published</button>
+        <button data-f="support">Support</button>
+        <button data-f="variants">Variants</button>
+        <button data-f="limited">Phone-only</button>
+      </div>
+      <div class="spacer"></div>
+      <select id="tagFilter" title="Filter by tag"><option value="">All tags</option></select>
+      <select id="sort" title="Sort">
+        <option value="name">Name</option>
+        <option value="updated">Recently updated</option>
+        <option value="size">Largest</option>
+      </select>
+      <input type="search" id="search" placeholder="Search apps, packages, tags">
+    </div>
+    <div id="apps"></div>
+  </div>
+</div>
+
+<!-- View an app (read only), with downloads. -->
+<dialog id="viewDlg">
+  <div class="dlg-head">
+    <div class="avatar" id="vAvatar" style="width:56px;height:56px;border-radius:16px;font-size:22px"></div>
+    <div style="flex:1;min-width:0"><h3 id="vName"></h3><div class="pkg" id="vPkg"></div></div>
+    <button class="icon-btn" data-close="viewDlg" aria-label="Close">✕</button>
+  </div>
+  <div class="dlg-body" id="vBody"></div>
+  <div class="dlg-foot">
+    <div class="spacer"></div>
+    <button class="btn" data-close="viewDlg">Close</button>
+    <button class="btn primary" id="vEdit">Edit app</button>
+  </div>
+</dialog>
+
+<!-- Add an app: upload an APK or give a URL. -->
+<dialog id="addDlg" class="small">
+  <div class="dlg-head"><h3>Add an app</h3><div class="spacer"></div><button class="icon-btn" data-close="addDlg" aria-label="Close">✕</button></div>
+  <div class="dlg-body">
+    <div class="tabs"><button id="tabFile" class="on">Upload APK</button><button id="tabUrl">From URL</button></div>
     <div id="fileBox">
       <div class="drop" id="drop">
         <strong>Drop an APK here, or click to choose</strong>
-        <span class="hint">Package, version, CPU types, platform and minimum Android are read from the APK. You confirm them next.</span>
+        <span class="hint">Name, logo, version, CPU types, platform and minimum Android are read from the APK. You confirm them next.</span>
       </div>
       <input type="file" id="apkFile" accept=".apk,application/vnd.android.package-archive" hidden>
     </div>
     <div id="urlBox" hidden>
-      <div class="row">
-        <input type="url" id="apkUrl" placeholder="https://github.com/…/releases/download/…/app-release.apk" style="flex:1">
-        <button class="btn primary" id="urlGo">Fetch APK</button>
-      </div>
-      <div class="hint">The server downloads the file and stores its own copy, so phones never depend on the link.</div>
+      <input type="url" id="apkUrl" placeholder="https://github.com/…/releases/download/…/app-release.apk">
+      <div class="hint">The server downloads the file and keeps its own copy, so phones never depend on the link.</div>
+      <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn primary" id="urlGo">Fetch APK</button></div>
     </div>
     <div class="progress" id="prog" hidden><div></div></div>
     <div class="msg" id="msg"></div>
-  </section>
-
-  <div class="toolbar">
-    <h2>Apps <span class="count" id="appCount"></span></h2>
-    <div class="filters" id="filters">
-      <button data-f="all" class="on">All</button>
-      <button data-f="drafts">Drafts</button>
-      <button data-f="published">Published</button>
-      <button data-f="support">Support</button>
-      <button data-f="variants">Variants</button>
-      <button data-f="limited">Phone-only</button>
-    </div>
-    <div class="spacer"></div>
-    <select id="tagFilter" title="Filter by tag"><option value="">All tags</option></select>
-    <select id="sort" title="Sort">
-      <option value="name">Name</option>
-      <option value="updated">Recently updated</option>
-      <option value="size">Largest</option>
-    </select>
-    <input type="search" id="search" placeholder="Search apps, packages, tags">
   </div>
-  <div id="apps"></div>
-</main>
+</dialog>
+
+<!-- Add a device: phones register themselves; this explains how. -->
+<dialog id="devDlg" class="small">
+  <div class="dlg-head"><h3>Add a device</h3><div class="spacer"></div><button class="icon-btn" data-close="devDlg" aria-label="Close">✕</button></div>
+  <div class="dlg-body">
+    <ol class="steps">
+      <li>On the phone, install the <b>App Store</b> app (the link below downloads it; sign in to Access first if asked).</li>
+      <li>Allow "Install unknown apps" for your browser when Android asks.</li>
+      <li>Open App Store once. The phone registers itself and appears in <b>Devices</b>.</li>
+      <li>Give it a name here, then choose which apps it sees.</li>
+    </ol>
+    <div class="row" style="justify-content:flex-end;gap:8px;margin:10px 0 14px">
+      <a class="btn primary" id="storeApkLink" href="#" download>Download App Store APK</a>
+    </div>
+    <div class="hint" id="storeApkHint"></div>
+  </div>
+</dialog>
 
 <!-- Review / edit dialog: one form for the app and (optionally) one version. -->
 <dialog id="dlg">
@@ -357,7 +483,7 @@
         </div>
         <div class="grid2">
           <div><label class="f" for="fName">Display name</label><input type="text" id="fName" required></div>
-          <div><label class="f" for="fTags">Tags</label><input type="text" id="fTags" placeholder="e.g. tools, media, work"><div class="hint">Comma separated. Shown on the phone.</div></div>
+          <div><label class="f" for="fTags">Tags</label><input type="text" id="fTags" placeholder="e.g. tools, social media, work"><div class="hint" id="fTagsHint">Comma separated, saved as Pascal-Case.</div></div>
         </div>
         <label class="f" for="fDesc">Description</label>
         <textarea id="fDesc" placeholder="What the app is for"></textarea>
@@ -366,12 +492,12 @@
         <div class="hint">The phone installs these first.</div>
         <label class="opt" style="margin-top:12px"><input type="checkbox" id="fIsSupport"> This is a support app (needed by other apps)</label>
 
-        <label class="f">Variants</label>
-        <div class="grid2" style="gap:0 12px">
+        <label class="f">Variant</label>
+        <div class="variant-row">
           <div>
-            <input type="text" id="fVariant" list="variantNames" placeholder="Variant name, e.g. Clone">
-            <datalist id="variantNames"></datalist>
-            <div class="hint">Shown on phones as a choice, e.g. Non-clone / Clone.</div>
+            <select id="fVariantSel"></select>
+            <input type="text" id="fVariant" placeholder="Custom variant name" style="margin-top:8px" hidden>
+            <div class="hint" id="fVariantHint">The choice phones show for this app, saved as Pascal-Case.</div>
           </div>
           <div>
             <select id="fGroup"></select>
@@ -379,10 +505,22 @@
           </div>
         </div>
 
-        <label class="f">Show only on these phones</label>
-        <div class="req-list devices-list" id="fDevices"></div>
-        <input type="text" id="fDevicesExtra" placeholder="Other phone models, comma separated (e.g. Pixel 9a)" style="margin-top:8px">
-        <div class="hint">Nothing ticked = every phone sees this app. Phones appear in the list after they open the store once.</div>
+        <label class="f">Support</label>
+        <textarea id="fInfoNotes" placeholder="How to set it up, known issues, where to get help…"></textarea>
+        <div id="fLinks"></div>
+        <button type="button" class="btn sm" id="fAddLink" style="margin-top:8px">+ Add link</button>
+        <div class="hint">Shown in the app's details on phones. Links can be web (https://), email (mailto:) or phone (tel:).</div>
+
+        <label class="f" for="fVisibility">Visible to</label>
+        <select id="fVisibility">
+          <option value="all">All devices</option>
+          <option value="selected">Selected devices only</option>
+        </select>
+        <div id="fDevicesBox" hidden>
+          <div class="req-list devices-list" id="fDevices" style="margin-top:8px"></div>
+          <input type="text" id="fDevicesExtra" placeholder="Other phone models by name, comma separated (optional)" style="margin-top:8px">
+        </div>
+        <div class="hint" id="fVisibilityHint"></div>
       </div>
 
       <div id="verPart">
@@ -469,6 +607,149 @@ function variantChips(a) {
 const nameOf = (pkg) => apps.find((a) => a.package === pkg)?.name || pkg;
 
 let filter = 'all';
+let view = 'apps';
+
+/** Like the server: Pascal case, words joined by "-" ("social media" → "Social-Media"). */
+function pascal(v) {
+  const words = String(v ?? '').replace(/([a-z0-9])([A-Z])/g, '$1 $2').split(/[^A-Za-z0-9]+/).filter(Boolean);
+  return words.map((x) => (x.length > 1 && x === x.toUpperCase() && /[A-Z]/.test(x) ? x : x[0].toUpperCase() + x.slice(1).toLowerCase()))
+    .join('-').slice(0, 30);
+}
+const DEFAULT_VARIANTS = ['Clone', 'Unclone'];
+
+function fillVariantSelect(current) {
+  const names = [...new Set([...DEFAULT_VARIANTS, ...apps.map((x) => x.variant).filter(Boolean)])];
+  const sel = $('fVariantSel');
+  sel.innerHTML = ['<option value="">No variant name</option>', ...names.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`), '<option value="__custom">Custom…</option>'].join('');
+  sel.value = current && names.includes(current) ? current : current ? '__custom' : '';
+  $('fVariant').value = current && !names.includes(current) ? current : '';
+  syncVariant();
+}
+function syncVariant() {
+  const custom = $('fVariantSel').value === '__custom';
+  $('fVariant').hidden = !custom;
+  const v = custom ? pascal($('fVariant').value) : $('fVariantSel').value;
+  $('fVariantHint').innerHTML = v ? `Phones show: <span class="name-hint">${esc(v)}</span>` : 'The choice phones show for this app, saved as Pascal-Case.';
+}
+function variantValue() { return $('fVariantSel').value === '__custom' ? pascal($('fVariant').value) : $('fVariantSel').value; }
+
+function linkRow(l = { label: '', url: '' }) {
+  const row = document.createElement('div');
+  row.className = 'link-row';
+  row.innerHTML = `<input type="text" placeholder="Label (e.g. Telegram)" value="${esc(l.label)}"><input type="url" placeholder="https://…  mailto:…  tel:…" value="${esc(l.url)}"><button type="button" class="btn sm danger ghost" aria-label="Remove link">Remove</button>`;
+  row.querySelector('button').onclick = () => row.remove();
+  $('fLinks').append(row);
+}
+function linksValue() {
+  return [...$('fLinks').querySelectorAll('.link-row')].map((r) => {
+    const [label, url] = r.querySelectorAll('input');
+    return { label: label.value.trim(), url: url.value.trim() };
+  }).filter((l) => l.url);
+}
+function syncTagsHint() {
+  const tags = $('fTags').value.split(',').map(pascal).filter(Boolean);
+  $('fTagsHint').innerHTML = tags.length ? `Saved as: ${tags.map((t) => `<span class="name-hint">${esc(t)}</span>`).join(', ')}` : 'Comma separated, saved as Pascal-Case.';
+}
+
+const PHONE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></svg>';
+const deviceLabel = (d) => d.name || `${d.manufacturer ? d.manufacturer + ' ' : ''}${d.model}`;
+
+/** Why version v can't run on device d, or null when it can (same rules as the phone app). */
+function whyNot(v, d) {
+  if (!(v.platforms || ['phone']).includes(d.platform || 'phone')) return `made for ${(v.platforms || []).map((p) => PLATFORM_LABEL[p] || p).join(', ')}`;
+  if ((v.minSdk || 0) > (d.sdk || 0)) return `needs ${androidName(v.minSdk)}`;
+  if (v.abis?.length && !v.abis.some((x) => (d.abis || []).includes(x))) return `not built for ${(d.abis || [])[0] || 'this CPU'}`;
+  return null;
+}
+/** Can app a run on device d? → { ok, version, reason } using its published versions. */
+function compat(a, d) {
+  const pub = a.versions.filter((v) => v.published).sort((x, y) => y.versionCode - x.versionCode);
+  if (!pub.length) return { ok: false, reason: 'no published version' };
+  const fit = pub.find((v) => !whyNot(v, d));
+  return fit ? { ok: true, version: fit } : { ok: false, reason: whyNot(pub[0], d) };
+}
+const allowedOn = (a, d) => !(a.devices || []).length || a.devices.includes(d.id) || a.devices.some((x) => x.toLowerCase() === (d.model || '').toLowerCase());
+
+function renderDevices() {
+  const q = $('search').value.trim().toLowerCase();
+  const list = $('apps');
+  const shown = devices.filter((d) => !q || [d.name || '', d.model || '', d.manufacturer || ''].some((s) => s.toLowerCase().includes(q)));
+  if (!devices.length) { list.innerHTML = '<div class="card empty">No devices yet. A phone registers itself the first time it opens the App Store app.</div>'; return; }
+  if (!shown.length) { list.innerHTML = '<div class="card empty">No devices match your search.</div>'; return; }
+  list.innerHTML = shown.map((d) => {
+    const x = d.details || {};
+    const rows = apps.map((a) => {
+      const c = compat(a, d);
+      const allowed = allowedOn(a, d);
+      const status = !allowed ? '<span class="bad">Hidden</span>' : c.ok ? '<span class="ok">✓ Works</span>' : '<span class="bad">✗ Won\'t work</span>';
+      const why = !allowed ? 'limited to other devices' : c.ok ? `v${esc(c.version.versionName)}` : esc(c.reason);
+      return { works: allowed && c.ok, html: `<div class="compat-row"><div class="avatar" data-icon="${esc(a.package)}"></div>${esc(a.name)}${a.variant ? ` <span class="chip variant">${esc(a.variant)}</span>` : ''} ${status}<span class="why">${why}</span></div>` };
+    });
+    const works = rows.filter((r) => r.works).length;
+    const spec = (k, v) => (v || v === 0) ? `<div><b>${k}</b>${esc(v)}</div>` : '';
+    return `<div class="card app" data-device="${esc(d.id)}">
+      <div class="app-head">
+        <div class="dev-icon">${PHONE_SVG}</div>
+        <div style="flex:1;min-width:0">
+          <div class="dev-name"><input type="text" value="${esc(d.name || '')}" placeholder="Name this device (e.g. Kalai's Pixel)" data-rename="${esc(d.id)}"></div>
+          <div class="pkg">${esc(d.manufacturer || '')} ${esc(d.model || '')} · id ${esc(d.id.slice(0, 8))}</div>
+        </div>
+        <div class="row app-actions" style="gap:6px"><button class="btn sm danger ghost" data-forget="${esc(d.id)}">Forget</button></div>
+      </div>
+      <div class="specs">
+        ${spec('Android', `${x.androidVersion || ANDROID[d.sdk] || ''} (API ${d.sdk})`)}
+        ${spec('Security patch', x.securityPatch)}
+        ${spec('CPU', (d.abis || []).join(', '))}
+        ${spec('Chip', [x.socManufacturer, x.socModel].filter((v) => v && v !== 'unknown').join(' ') || x.hardware)}
+        ${spec('Type', PLATFORM_LABEL[d.platform] || d.platform)}
+        ${spec('Screen', x.screen ? `${x.screen} · ${x.densityDpi} dpi` : '')}
+        ${spec('Memory', x.ramMb ? `${(x.ramMb / 1024).toFixed(1)} GB RAM` : '')}
+        ${spec('Storage', x.storageGb ? `${x.storageGb} GB` : '')}
+        ${spec('Graphics', x.glEs ? `OpenGL ES ${x.glEs}` : '')}
+        ${spec('Store app', d.appVersion ? `v${d.appVersion}` : '')}
+        ${spec('Last seen', fmtDate(d.lastSeen))}
+      </div>
+      <details class="compat"><summary>${works} of ${apps.length} apps available on this device</summary>
+        <div class="compat-list">${rows.map((r) => r.html).join('')}</div>
+      </details>
+    </div>`;
+  }).join('');
+  for (const el of list.querySelectorAll('[data-icon]')) {
+    const a = apps.find((x) => x.package === el.dataset.icon);
+    avatar(el, a.name, a.package, a.icon);
+  }
+}
+
+function openNav() { $('nav').classList.add('open'); $('scrim').classList.add('open'); }
+function closeNav() { $('nav').classList.remove('open'); $('scrim').classList.remove('open'); }
+$('menuBtn').onclick = () => ($('nav').classList.contains('open') ? closeNav() : openNav());
+$('scrim').onclick = closeNav;
+document.querySelectorAll('[data-close]').forEach((b) => b.onclick = () => $(b.dataset.close).close());
+$('addBtn').onclick = () => {
+  if (view === 'apps') { setMsg(''); showProgress(null); $('addDlg').showModal(); return; }
+  const store = apps.find((a) => a.package === 'dev.appstore.client');
+  const v = store?.versions.filter((x) => x.published).sort((x, y) => y.versionCode - x.versionCode)[0];
+  $('storeApkLink').hidden = !v;
+  if (v) $('storeApkLink').href = v.url;
+  $('storeApkHint').textContent = v ? `App Store v${v.versionName} · ${fmtSize(v.size)}. It is built for this store, with its address and access token inside.`
+    : 'Upload the App Store app (dev.appstore.client) first to get a download link here.';
+  $('devDlg').showModal();
+};
+
+$('viewTabs').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-view]');
+  if (!b) return;
+  view = b.dataset.view;
+  $('viewTabs').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+  ['filters', 'tagFilter', 'sort'].forEach((id) => $(id).hidden = view !== 'apps');
+  $('pageTitle').textContent = view === 'apps' ? 'Apps' : 'Devices';
+  $('pageSub').textContent = view === 'apps' ? 'Upload, review and publish apps for your phones' : 'Phones that use your store: name them and check what runs on them';
+  $('addLabel').textContent = view === 'apps' ? 'Add app' : 'Add device';
+  closeNav();
+  $('search').placeholder = view === 'apps' ? 'Search apps, packages, tags' : 'Search devices';
+  render();
+});
+
 
 const lastUpdate = (a) => Math.max(a.updatedAt || 0, ...a.versions.map((v) => v.createdAt || 0));
 const appSize = (a) => Math.max(0, ...a.versions.map((v) => v.size || 0));
@@ -507,9 +788,10 @@ function appSection(a, inGroup) {
   const chips = [
     a.isSupport ? '<span class="chip support">Support app</span>' : '',
     ...(a.tags || []).map((t) => `<span class="chip tag">${esc(t)}</span>`),
-    ...(a.devices?.length ? [`<span class="chip device">Only on ${esc(a.devices.join(', '))}</span>`] : []),
+    ...(a.devices?.length ? [`<span class="chip device">Only on ${esc(a.devices.map((x) => { const d = devices.find((y) => y.id === x); return d ? deviceLabel(d) : x; }).join(', '))}</span>`] : []),
     ...(inGroup ? [] : variantChips(a)),
     ...a.support.map((p) => `<span class="chip req">Requires ${esc(nameOf(p))}</span>`),
+    ...((a.info?.links?.length || a.info?.notes) ? [`<span class="chip">Support info${a.info.links.length ? ` · ${a.info.links.length} link${a.info.links.length === 1 ? '' : 's'}` : ''}</span>`] : []),
     ...a.neededBy.map((p) => `<span class="chip">Used by ${esc(nameOf(p))}</span>`),
   ].join('');
   return `
@@ -518,12 +800,13 @@ function appSection(a, inGroup) {
         <div class="avatar"></div>
         <div style="flex:1;min-width:0">
           ${inGroup ? `<div class="variant-name">${esc(a.variant || (a.package === a.group ? 'Main app' : 'Variant'))}</div>` : ''}
-          <div class="app-title">${esc(a.name)}</div>
+          <button type="button" class="app-title link-title" data-view-app="${esc(a.package)}" title="View ${esc(a.name)}">${esc(a.name)}</button>
           <div class="pkg">${esc(a.package)}</div>
           ${a.description ? `<div class="desc">${esc(a.description)}</div>` : ''}
           ${chips ? `<div class="chips">${chips}</div>` : ''}
         </div>
         <div class="row app-actions" style="gap:6px">
+          ${inGroup && a.package !== a.group ? `<button class="btn sm primary" data-make-main="${esc(a.package)}" title="Show this as the main app of the group">★ Make main</button>` : ''}
           <button class="btn sm" data-edit-app="${esc(a.package)}">Edit app</button>
           <button class="btn sm danger ghost" data-del-app="${esc(a.package)}">Delete</button>
         </div>
@@ -536,6 +819,8 @@ function appSection(a, inGroup) {
 }
 
 function render() {
+  $('deviceCount').textContent = devices.length || '';
+  if (view === 'devices') return renderDevicesAndStats();
   const q = $('search').value.trim().toLowerCase();
   const all = apps.flatMap((a) => a.versions);
   $('sApps').textContent = apps.length;
@@ -579,16 +864,98 @@ function render() {
   }
 }
 
+function renderDevicesAndStats() {
+  const all = apps.flatMap((a) => a.versions);
+  $('sApps').textContent = apps.length;
+  $('sVersions').textContent = all.filter((v) => v.published).length;
+  $('sDrafts').textContent = all.filter((v) => !v.published).length;
+  renderDevices();
+}
+
+// Rename a device: saved when the field loses focus or Enter is pressed.
+$('apps').addEventListener('change', async (e) => {
+  const id = e.target.dataset?.rename;
+  if (!id) return;
+  try { await post('/api/admin/devices/' + id, { name: e.target.value }); toast('Device name saved'); const d = devices.find((x) => x.id === id); if (d) d.name = e.target.value.trim() || null; }
+  catch (err) { toast(err.message); }
+});
+$('apps').addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.dataset?.rename) e.target.blur(); });
+
+/** Read-only view of one app: details, support, where it runs, and downloads. */
+function openView(pkg) {
+  const a = apps.find((x) => x.package === pkg);
+  if (!a) return;
+  avatar($('vAvatar'), a.name, a.package, a.icon);
+  $('vName').textContent = a.name;
+  $('vPkg').textContent = a.package;
+  const versions = [...a.versions].sort((x, y) => y.versionCode - x.versionCode || y.id - x.id);
+  const latest = versions.find((v) => v.published);
+  const group = apps.filter((x) => x.group === a.group);
+  const sec = (title, html) => html ? `<div class="section">${title}</div>${html}` : '';
+  const dlRow = (v) => `<div class="dl-row">
+      <div class="meta"><b>${esc(v.versionName)}</b> (${v.versionCode}) ${v.published ? '<span class="chip live">Published</span>' : '<span class="chip draft">Draft</span>'}<br>
+        ${v.abis.length ? esc(v.abis.join(', ')) : 'All CPUs'} · ${esc(v.platforms.map((p) => PLATFORM_LABEL[p] || p).join(', '))} · ${androidName(v.minSdk)} · ${fmtSize(v.size)} · ${fmtDate(v.createdAt)}</div>
+      <a class="btn sm${v === latest ? ' primary' : ''}" href="${esc(v.url)}" download>Download</a>
+    </div>`;
+  const deviceRows = devices.map((d) => {
+    const c = compat(a, d);
+    const allowed = allowedOn(a, d);
+    const status = !allowed ? '<span class="bad">Hidden</span>' : c.ok ? '<span class="ok">✓ Works</span>' : '<span class="bad">✗ Won\'t work</span>';
+    const why = !allowed ? 'limited to other devices' : c.ok ? `gets v${esc(c.version.versionName)}` : esc(c.reason);
+    return `<div class="compat-row"><span>${esc(deviceLabel(d))}</span> ${status}<span class="why">${why}</span></div>`;
+  }).join('');
+  const perms = latest?.permissions || [];
+  $('vBody').innerHTML = [
+    `<div class="view-hero">
+      ${latest ? `<a class="btn primary" href="${esc(latest.url)}" download>⬇ Download ${esc(latest.versionName)} (${fmtSize(latest.size)})</a>` : '<span class="hint">No published version yet.</span>'}
+    </div>`,
+    `<div class="chips">${[
+      a.variant ? `<span class="chip variant">${esc(a.variant)}</span>` : '',
+      a.isSupport ? '<span class="chip support">Support app</span>' : '',
+      ...(a.tags || []).map((t) => `<span class="chip tag">${esc(t)}</span>`),
+      ...(a.devices?.length ? [`<span class="chip device">Only on ${esc(a.devices.map((x) => { const d = devices.find((y) => y.id === x); return d ? deviceLabel(d) : x; }).join(', '))}</span>`] : []),
+    ].join('')}</div>`,
+    a.description ? `<p class="view-text">${esc(a.description)}</p>` : '',
+    sec('Support', (a.info?.notes ? `<div class="view-text">${esc(a.info.notes)}</div>` : '') +
+      (a.info?.links?.length ? `<div class="view-links">${a.info.links.map((l) => `<a class="btn sm" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.label)} ↗</a>`).join('')}</div>` : '')),
+    sec('Variants', group.length > 1 ? group.map((x) => `<div class="compat-row"><span>${esc(x.name)}</span> ${x.package === x.group ? '<span class="chip live">Main app</span>' : ''} ${x.variant ? `<span class="chip variant">${esc(x.variant)}</span>` : ''}<span class="why">${esc(x.package)}</span></div>`).join('') : ''),
+    sec('Required apps', a.support.length ? a.support.map((p) => `<div class="compat-row"><span>${esc(nameOf(p))}</span><span class="why">${esc(p)}</span></div>`).join('') : ''),
+    sec('Used by', a.neededBy.length ? a.neededBy.map((p) => `<div class="compat-row"><span>${esc(nameOf(p))}</span><span class="why">${esc(p)}</span></div>`).join('') : ''),
+    sec('On your devices', deviceRows),
+    sec('Versions', versions.length ? versions.map(dlRow).join('') : '<div class="hint">No versions uploaded.</div>'),
+    sec('Details', latest ? `<div class="kv">
+        <div><b>Targets</b>${latest.targetSdk ? `Android ${ANDROID[latest.targetSdk] || ''} (API ${latest.targetSdk})` : '—'}</div>
+        <div><b>Requires</b>${androidName(latest.minSdk)}</div>
+        <div><b>Last update</b>${fmtDate(latest.createdAt)}</div>
+        ${latest.sourceUrl ? `<div><b>Source</b><a href="${esc(latest.sourceUrl)}" target="_blank" rel="noopener noreferrer">link ↗</a></div>` : ''}
+      </div>${perms.length ? `<details class="perms" style="margin-top:8px"><summary>${perms.length} permissions</summary><ul>${perms.map((x) => `<li>${esc(x.replace(/^android\.permission\./, ''))}</li>`).join('')}</ul></details>` : ''}` : ''),
+  ].join('');
+  $('vEdit').onclick = () => { $('viewDlg').close(); openDialog({ pkg }); };
+  $('viewDlg').showModal();
+}
+
 // One click handler for every card button.
 $('apps').addEventListener('click', async (e) => {
   const b = e.target.closest('button');
   if (!b) return;
+  if (b.dataset.viewApp) return openView(b.dataset.viewApp);
   if (b.dataset.editApp) return openDialog({ pkg: b.dataset.editApp });
   if (b.dataset.editVer) return openDialog({ pkg: b.dataset.pkg, versionId: Number(b.dataset.editVer) });
   if (b.dataset.delApp) {
     const a = apps.find((x) => x.package === b.dataset.delApp);
     if (!confirmText(`Delete ${a.name} and all ${a.versions.length} uploaded version(s)? Phones will no longer see it. This cannot be undone.`)) return;
     try { await api('/api/admin/apps/' + a.package, { method: 'DELETE' }); toast(`${a.name} deleted`); await load(); } catch (err) { toast(err.message); }
+  }
+  if (b.dataset.makeMain) {
+    try { await api(`/api/admin/apps/${b.dataset.makeMain}/make-main`, { method: 'POST' }); toast(`${nameOf(b.dataset.makeMain)} is now the main app`); await load(); }
+    catch (err) { toast(err.message); }
+    return;
+  }
+  if (b.dataset.forget) {
+    const d = devices.find((x) => x.id === b.dataset.forget);
+    if (!confirmText(`Forget ${deviceLabel(d)}? Apps limited to it stop listing it. It registers again if it opens the store.`)) return;
+    try { await api('/api/admin/devices/' + d.id, { method: 'DELETE' }); toast('Device forgotten'); await load(); } catch (err) { toast(err.message); }
+    return;
   }
   if (b.dataset.delVer) {
     if (!confirmText('Delete this version file? This cannot be undone.')) return;
@@ -631,18 +998,39 @@ function openDialog({ pkg, versionId = null, upload = null }) {
   $('fLogoHint').textContent = !a.icon ? 'No logo found in the APK (it may only have vector icons). Upload one, or keep the letter.'
     : a.icon.custom ? 'Uploaded by hand. New APK uploads keep it.' : a.icon.background ? 'Read from the APK (adaptive icon).' : 'Read from the APK.';
   $('fLogoReset').hidden = !a.icon?.custom;
-  const known = devices.map((d) => d.model);
   const chosen = a.devices || [];
+  const isChosen = (d) => chosen.includes(d.id) || chosen.some((c) => c.toLowerCase() === (d.model || '').toLowerCase());
+  $('fVisibility').value = chosen.length ? 'selected' : 'all';
   $('fDevices').innerHTML = devices.length
-    ? devices.map((d) => `<label><input type="checkbox" value="${esc(d.model)}" ${chosen.some((c) => c.toLowerCase() === d.model.toLowerCase()) ? 'checked' : ''}> ${esc(d.model)} <span class="pkg">${esc(d.manufacturer || '')}${d.sdk ? ' · Android ' + esc(ANDROID[d.sdk] || d.sdk) : ''}</span><span class="when">seen ${fmtDate(d.lastSeen)}</span></label>`).join('')
-    : '<div class="hint" style="padding:6px 8px">No phones have opened the store yet.</div>';
-  $('fVariant').value = a.variant || '';
-  $('variantNames').innerHTML = [...new Set(apps.map((x) => x.variant).filter(Boolean))].map((v) => `<option value="${esc(v)}">`).join('');
+    ? devices.map((d) => {
+        const c = compat(a, d);
+        const tag = c.ok ? `<span class="compat-tag ok">✓ works (v${esc(c.version.versionName)})</span>` : `<span class="compat-tag bad">✗ ${esc(c.reason)}</span>`;
+        return `<label><input type="checkbox" value="${esc(d.id)}" ${isChosen(d) ? 'checked' : ''}> ${esc(deviceLabel(d))} <span class="pkg">${d.name ? esc(d.model) + ' · ' : ''}Android ${esc(ANDROID[d.sdk] || d.sdk)}</span>${tag}</label>`;
+      }).join('')
+    : '<div class="hint" style="padding:6px 8px">No devices yet. A phone registers itself when it opens the App Store app.</div>';
+  const syncVisibility = () => {
+    const sel = $('fVisibility').value === 'selected';
+    $('fDevicesBox').hidden = !sel;
+    const works = devices.filter((d) => compat(a, d).ok).length;
+    $('fVisibilityHint').textContent = sel ? 'Only ticked devices see this app.'
+      : `Every device sees it: works on ${works} of ${devices.length} registered device${devices.length === 1 ? '' : 's'}.`;
+  };
+  $('fVisibility').onchange = syncVisibility;
+  syncVisibility();
+  fillVariantSelect(a.variant || '');
+  $('fVariantSel').onchange = syncVariant;
+  $('fVariant').oninput = syncVariant;
+  $('fTags').oninput = syncTagsHint;
+  syncTagsHint();
+  $('fInfoNotes').value = a.info?.notes || '';
+  $('fLinks').innerHTML = '';
+  (a.info?.links || []).forEach((l) => linkRow(l));
+  $('fAddLink').onclick = () => linkRow();
   const groupOptions = apps.filter((x) => x.package !== a.package && x.group === x.package); // group leads only
   const currentGroup = a.group !== a.package ? a.group : '';
   $('fGroup').innerHTML = ['<option value="">Not a variant of another app</option>',
     ...groupOptions.map((x) => `<option value="${esc(x.package)}" ${x.package === currentGroup ? 'selected' : ''}>Variant of ${esc(x.name)}</option>`)].join('');
-  $('fDevicesExtra').value = chosen.filter((c) => !known.some((k) => k.toLowerCase() === c.toLowerCase())).join(', ');
+  $('fDevicesExtra').value = chosen.filter((c) => !devices.some((d) => d.id === c || (d.model || '').toLowerCase() === c.toLowerCase())).join(', ');
   $('dTitle').textContent = upload ? (upload.isNewApp ? 'New app: review details' : 'New version: review details') : v ? `Version ${v.versionName}` : 'Edit app';
   $('dPkg').textContent = a.package;
 
@@ -694,8 +1082,9 @@ async function saveDialog(publish) {
     await post('/api/admin/apps/' + s.pkg, {
       name: $('fName').value, description: $('fDesc').value, tags: $('fTags').value,
       support: checkedIn($('fReq')), isSupport: $('fIsSupport').checked,
-      devices: [...checkedIn($('fDevices')), ...$('fDevicesExtra').value.split(',').map((x) => x.trim()).filter(Boolean)],
-      variant: $('fVariant').value, group: $('fGroup').value,
+      devices: $('fVisibility').value === 'all' ? [] : [...checkedIn($('fDevices')), ...$('fDevicesExtra').value.split(',').map((x) => x.trim()).filter(Boolean)],
+      variant: variantValue(), group: $('fGroup').value,
+      info: { notes: $('fInfoNotes').value, links: linksValue() },
     });
     if (s.versionId) {
       await post('/api/admin/versions/' + s.versionId, {
@@ -775,6 +1164,7 @@ function uploadFile(file) {
 
 async function afterUpload(r) {
   showProgress(100);
+  if ($('addDlg').open) $('addDlg').close();
   setMsg(`Read ${r.app.name} ${r.version.versionName} (${r.version.versionCode}). Review the details to publish it.`);
   await load();
   openDialog({ pkg: r.app.package, versionId: r.version.id, upload: r });
@@ -808,8 +1198,12 @@ $('urlGo').onclick = async () => {
 $('tabFile').onclick = () => { mode = 'file'; $('tabFile').classList.add('on'); $('tabUrl').classList.remove('on'); $('fileBox').hidden = false; $('urlBox').hidden = true; };
 $('tabUrl').onclick = () => { mode = 'url'; $('tabUrl').classList.add('on'); $('tabFile').classList.remove('on'); $('urlBox').hidden = false; $('fileBox').hidden = true; };
 $('search').oninput = render;
-$('refresh').onclick = () => load().then(() => toast('Up to date')).catch((e) => setMsg(e.message, true));
-load().catch((e) => setMsg(e.message, true));
+// Load errors show in the list area (the upload message box lives in the Add popup).
+function showLoadError(e) {
+  $('apps').innerHTML = `<div class="card empty">Couldn't load the store: ${esc(e.message)}<br><button class="btn sm" style="margin-top:10px" onclick="location.reload()">Reload</button></div>`;
+}
+$('refresh').onclick = () => load().then(() => toast('Up to date')).catch(showLoadError);
+load().catch(showLoadError);
 </script>
 </body>
 </html>

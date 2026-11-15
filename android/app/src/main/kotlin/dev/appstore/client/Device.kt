@@ -14,6 +14,8 @@ class Device(
     /** e.g. "Pixel 9a": the store can limit an app to chosen phone models. */
     val model: String = Build.MODEL,
     val manufacturer: String = Build.MANUFACTURER,
+    /** This install's registered id (see [DeviceReport]); the store limits apps to chosen devices by it. */
+    val id: String = "",
 ) {
     /** Why [v] can't run here, or null when it can. */
     fun reasonAgainst(v: StoreVersion): String? = when {
@@ -33,7 +35,7 @@ class Device(
                 ui == Configuration.UI_MODE_TYPE_CAR || pm.hasSystemFeature(PackageManager.FEATURE_AUTOMOTIVE) -> "auto"
                 else -> "phone"
             }
-            return Device(Build.SUPPORTED_ABIS.toList(), Build.VERSION.SDK_INT, platform)
+            return Device(Build.SUPPORTED_ABIS.toList(), Build.VERSION.SDK_INT, platform, id = DeviceReport.id(context))
         }
 
         fun platformName(p: String) = when (p) {

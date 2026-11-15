@@ -8,7 +8,8 @@
 //   Admin API:        GET  /api/admin/apps  everything, including unpublished uploads
 //                     PUT  /api/admin/upload          body = APK bytes   → stored unpublished, details detected
 //                     POST /api/admin/upload-url      {url}              → same, the Worker downloads the APK
-//                     POST /api/admin/apps/<package>  {name, description, tags, support, isSupport, devices, group, variant}
+//                     POST /api/admin/apps/<package>  {name, description, tags, support, isSupport, devices, group, variant, info}
+//                     POST /api/admin/apps/<package>/make-main → main app of its variant group
 //                     POST /api/admin/versions/<id>   {versionName, minSdk, abis, platforms, notes, published}
 //                     PUT  /api/admin/apps/<package>/icon   body = image → custom logo
 //                     DELETE /api/admin/apps/<package>/icon → back to the APK's own logo
@@ -29,7 +30,27 @@ class HttpError extends Error {
 
 const asList = (v) => (Array.isArray(v) ? v : String(v ?? '').split(',')).map((s) => String(s).trim()).filter(Boolean);
 const packages = (v) => asList(v).filter((s) => /^[A-Za-z0-9_.]+$/.test(s));
-const tagsOf = (v) => [...new Set(asList(v).map((t) => t.slice(0, 30)))].slice(0, 12);
+/**
+ * Tag and variant names: Pascal case, words joined by "-".
+ * "social media" → "Social-Media", "socialMedia" → "Social-Media", "MX player" → "MX-Player", "clone" → "Clone".
+ */
+function pascal(v) {
+  const words = String(v ?? '').replace(/([a-z0-9])([A-Z])/g, '$1 $2').split(/[^A-Za-z0-9]+/).filter(Boolean);
+  // A word written in capitals (an acronym like MX) stays as it is; others get a capital first letter.
+  return words.map((x) => (x.length > 1 && x === x.toUpperCase() && /[A-Z]/.test(x) ? x : x[0].toUpperCase() + x.slice(1).toLowerCase()))
+    .join('-').slice(0, 30);
+}
+const tagsOf = (v) => [...new Set(asList(v).map(pascal).filter(Boolean))].slice(0, 12);
+
+/** Support details: notes and up to 10 links; only web, mail and phone links are kept. */
+function infoOf(v) {
+  const notes = String(v?.notes ?? '').slice(0, 2000);
+  const links = (Array.isArray(v?.links) ? v.links : []).map((l) => ({
+    label: String(l?.label ?? '').trim().slice(0, 40),
+    url: String(l?.url ?? '').trim().slice(0, 500),
+  })).filter((l) => /^(https?:\/\/|mailto:|tel:)/i.test(l.url)).map((l) => ({ ...l, label: l.label || l.url.replace(/^(https?:\/\/|mailto:|tel:)/i, '') })).slice(0, 10);
+  return { notes, links };
+}
 const abisOf = (v) => asList(v).filter((a) => KNOWN_ABIS.includes(a));
 const platformsOf = (v) => {
   const p = asList(v).filter((x) => PLATFORMS.includes(x));
@@ -58,7 +79,20 @@ function versionJson(v, origin) {
 
 const sameModel = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
 
-async function listApps(env, origin, admin, deviceModel) {
+/** May this phone see an app limited to [allowed]? Entries are registered device ids, or (older) model names. */
+function deviceAllowed(allowed, viewer) {
+  if (!allowed.length) return true;
+  if (!viewer) return false;
+  return allowed.some((d) => (viewer.id && d === viewer.id) || (viewer.model && sameModel(d, viewer.model)));
+}
+
+const deviceJson = (d) => ({
+  id: d.id, name: d.name || null, model: d.model, manufacturer: d.manufacturer, sdk: d.sdk,
+  abis: parse(d.abis, []), platform: d.platform || 'phone', details: parse(d.details, {}),
+  appVersion: d.app_version, firstSeen: d.first_seen, lastSeen: d.last_seen,
+});
+
+async function listApps(env, origin, admin, viewer) {
   const apps = (await env.DB.prepare('SELECT * FROM apps ORDER BY is_support, name COLLATE NOCASE').all()).results;
   const versions = (await env.DB.prepare(
     `SELECT * FROM versions ${admin ? '' : 'WHERE published = 1'} ORDER BY package, version_code DESC, id DESC`).all()).results;
@@ -78,6 +112,7 @@ async function listApps(env, origin, admin, deviceModel) {
         // Variants: apps sharing a group show as one app on phones, with a picker by variant name.
         group: a.group_key || a.package,
         variant: a.variant || null,
+        info: infoOf(parse(a.info, {})),
         icon: a.icon_key ? {
           url: `${origin}/icon/${a.package}?v=${a.updated_at || 0}`,
           background: a.icon_bg == null ? null : '#' + (a.icon_bg >>> 0).toString(16).padStart(8, '0'),
@@ -92,7 +127,7 @@ async function listApps(env, origin, admin, deviceModel) {
       };
     })
     // Phones only see apps with a published version, and only apps meant for them.
-    .filter((a) => admin || (a.versions.length > 0 && (!a.devices.length || (deviceModel && a.devices.some((d) => sameModel(d, deviceModel))))));
+    .filter((a) => admin || (a.versions.length > 0 && deviceAllowed(a.devices, viewer)));
 }
 
 /** Stores an APK in R2 as an unpublished version and records what the manifest says. */
@@ -178,21 +213,47 @@ async function route(req, env, url) {
     return new Response(adminHtml, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
   }
 
-  if (req.method === 'GET' && pathname === '/api/apps') {
-    const model = (req.headers.get('x-device-model') || '').slice(0, 80).trim();
-    if (model) {
-      await env.DB.prepare(`INSERT INTO devices (model, manufacturer, sdk, abis, last_seen) VALUES (?, ?, ?, ?, ?)
-        ON CONFLICT(model) DO UPDATE SET manufacturer = excluded.manufacturer, sdk = excluded.sdk, abis = excluded.abis,
+  // A phone registers once (and again when its details change): a permanent id plus its hardware details.
+  if (req.method === 'POST' && pathname === '/api/devices/register') {
+    const b = await req.json();
+    const id = String(b.id || '');
+    if (!/^[0-9a-f-]{16,64}$/i.test(id)) throw new HttpError(400, 'Invalid device id');
+    const str = (v, n = 80) => (v == null ? null : String(v).slice(0, n));
+    const details = JSON.stringify(b.details && typeof b.details === 'object' ? b.details : {}).slice(0, 8000);
+    const now = Date.now();
+    await env.DB.prepare(`INSERT INTO registered_devices (id, model, manufacturer, sdk, abis, platform, details, app_version, first_seen, last_seen)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET model = excluded.model, manufacturer = excluded.manufacturer, sdk = excluded.sdk,
+          abis = excluded.abis, platform = excluded.platform, details = excluded.details, app_version = excluded.app_version,
           last_seen = excluded.last_seen`)
-        .bind(model, (req.headers.get('x-device-manufacturer') || '').slice(0, 80) || null,
-          Number(req.headers.get('x-device-sdk')) || null, (req.headers.get('x-device-abis') || '').slice(0, 120) || null, Date.now())
-        .run();
+      .bind(id, str(b.model), str(b.manufacturer), Number(b.sdk) || null,
+        JSON.stringify(asList(b.abis).slice(0, 8)), PLATFORMS.includes(b.platform) ? b.platform : 'phone',
+        details, str(b.appVersion, 30), now, now)
+      .run();
+    const d = await env.DB.prepare('SELECT name FROM registered_devices WHERE id = ?').bind(id).first();
+    return json({ id, name: d?.name || null });
+  }
+
+  if (req.method === 'GET' && pathname === '/api/apps') {
+    // Which phone is asking: its registered id (and model, for apps limited by model name before ids existed).
+    const id = (req.headers.get('x-device-id') || '').slice(0, 64).trim();
+    let viewer = null;
+    if (id) {
+      const d = await env.DB.prepare('SELECT id, model, name FROM registered_devices WHERE id = ?').bind(id).first();
+      if (d) {
+        viewer = d;
+        await env.DB.prepare('UPDATE registered_devices SET last_seen = ? WHERE id = ?').bind(Date.now(), id).run();
+      }
+    }
+    if (!viewer) {
+      const model = (req.headers.get('x-device-model') || '').slice(0, 80).trim();
+      if (model) viewer = { id: id || null, model };
     }
     // ETag: a phone that already has this exact list gets a tiny 304 instead of the whole list again.
-    const body = JSON.stringify({ apps: await listApps(env, url.origin, false, model || null) });
+    const body = JSON.stringify({ apps: await listApps(env, url.origin, false, viewer), device: viewer?.name ? { name: viewer.name } : null });
     const digest = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(body));
     const etag = '"' + [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('') + '"';
-    const cache = { etag, 'cache-control': 'private, no-cache', vary: 'X-Device-Model' };
+    const cache = { etag, 'cache-control': 'private, no-cache', vary: 'X-Device-Id, X-Device-Model' };
     // Cloudflare turns the ETag weak (W/"…") when it compresses the response, so compare without the W/.
     const sent = (req.headers.get('if-none-match') || '').split(/\s*,\s*/).map((t) => t.replace(/^W\//, ''));
     if (sent.includes(etag)) return new Response(null, { status: 304, headers: cache });
@@ -233,10 +294,27 @@ async function route(req, env, url) {
 
   if (pathname.startsWith('/api/admin/')) {
     if (req.method === 'GET' && pathname === '/api/admin/apps') {
-      const devices = (await env.DB.prepare('SELECT * FROM devices ORDER BY last_seen DESC').all()).results.map((d) => ({
-        model: d.model, manufacturer: d.manufacturer, sdk: d.sdk, abis: d.abis, lastSeen: d.last_seen,
-      }));
+      const devices = (await env.DB.prepare('SELECT * FROM registered_devices ORDER BY last_seen DESC').all()).results.map(deviceJson);
       return json({ apps: await listApps(env, url.origin, true), abis: KNOWN_ABIS, platforms: PLATFORMS, devices });
+    }
+
+    if (req.method === 'POST' && (r = m(/^\/api\/admin\/devices\/([0-9a-fA-F-]{16,64})$/))) {
+      const b = await req.json();
+      const name = String(b.name ?? '').trim().slice(0, 40) || null;
+      const res = await env.DB.prepare('UPDATE registered_devices SET name = ? WHERE id = ?').bind(name, r[1]).run();
+      if (!res.meta.changes) throw new HttpError(404, 'No such device');
+      return json({ ok: true });
+    }
+
+    if (req.method === 'DELETE' && (r = m(/^\/api\/admin\/devices\/([0-9a-fA-F-]{16,64})$/))) {
+      await env.DB.prepare('DELETE FROM registered_devices WHERE id = ?').bind(r[1]).run();
+      // Apps limited to this device forget it (an app left with no devices becomes visible to all).
+      const limited = (await env.DB.prepare("SELECT package, devices FROM apps WHERE devices LIKE ?").bind(`%${r[1]}%`).all()).results;
+      for (const a of limited) {
+        const left = parse(a.devices, []).filter((d) => d !== r[1]);
+        await env.DB.prepare('UPDATE apps SET devices = ? WHERE package = ?').bind(JSON.stringify(left), a.package).run();
+      }
+      return json({ ok: true, appsUpdated: limited.length });
     }
 
     if (req.method === 'PUT' && pathname === '/api/admin/upload') {
@@ -265,6 +343,20 @@ async function route(req, env, url) {
       await env.BUCKET.put(key, bytes, { httpMetadata: { contentType: type } });
       await env.DB.prepare('UPDATE apps SET icon_key = ?, icon_type = ?, icon_bg = NULL, icon_custom = 1, updated_at = ? WHERE package = ?')
         .bind(key, type, Date.now(), r[1]).run();
+      return json({ ok: true });
+    }
+
+    // Make this app the main one of its variant group: the others become its variants.
+    if (req.method === 'POST' && (r = m(/^\/api\/admin\/apps\/([A-Za-z0-9_.]+)\/make-main$/))) {
+      const a = await env.DB.prepare('SELECT package, group_key FROM apps WHERE package = ?').bind(r[1]).first();
+      if (!a) throw new HttpError(404, 'No such app');
+      const g = a.group_key || a.package;
+      if (g !== a.package) {
+        await env.DB.batch([
+          env.DB.prepare('UPDATE apps SET group_key = ? WHERE (group_key = ? OR package = ?) AND package != ?').bind(a.package, g, g, a.package),
+          env.DB.prepare('UPDATE apps SET group_key = NULL, updated_at = ? WHERE package = ?').bind(Date.now(), a.package),
+        ]);
+      }
       return json({ ok: true });
     }
 
@@ -313,7 +405,7 @@ async function route(req, env, url) {
         }
       }
       await env.DB.prepare(
-        'UPDATE apps SET name = ?, description = ?, tags = ?, devices = ?, support = ?, is_support = ?, group_key = ?, variant = ?, updated_at = ? WHERE package = ?')
+        'UPDATE apps SET name = ?, description = ?, tags = ?, devices = ?, support = ?, is_support = ?, group_key = ?, variant = ?, info = ?, updated_at = ? WHERE package = ?')
         .bind(
           b.name?.trim() || a.name,
           b.description ?? a.description,
@@ -322,7 +414,8 @@ async function route(req, env, url) {
           b.support !== undefined ? JSON.stringify(packages(b.support).filter((p) => p !== r[1])) : a.support,
           b.isSupport !== undefined ? (b.isSupport ? 1 : 0) : a.is_support,
           group,
-          b.variant !== undefined ? (String(b.variant ?? '').trim().slice(0, 30) || null) : a.variant,
+          b.variant !== undefined ? (pascal(b.variant) || null) : a.variant,
+          b.info !== undefined ? JSON.stringify(infoOf(b.info)) : a.info,
           Date.now(), r[1])
         .run();
       // An app that led a group and now joins another takes its variants along.

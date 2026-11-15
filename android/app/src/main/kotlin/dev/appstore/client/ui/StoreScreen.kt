@@ -10,6 +10,7 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,7 +33,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Info
@@ -156,7 +161,7 @@ fun StoreScreen(vm: StoreViewModel = viewModel()) {
     }
 
     detailsPkg?.let { pkg ->
-        state.item(pkg)?.let { item -> DetailsSheet(item, state, vm, onDismiss = { detailsPkg = null }) }
+        state.item(pkg)?.let { item -> DetailsSheet(item, state, vm, onDismiss = { detailsPkg = null }, onSelectVariant = { detailsPkg = it }) }
     }
 
     state.supportPrompt?.let { p ->
@@ -218,12 +223,19 @@ private fun StoreList(
     val visible = if (state.showIncompatible) state.items
         else state.items.filter { it.state != AppState.INCOMPATIBLE && it.state != AppState.UNAVAILABLE }
     val hiddenCount = state.items.size - visible.size
+    var query by rememberSaveable { mutableStateOf("") }
+    var tag by rememberSaveable { mutableStateOf<String?>(null) }
+    val allTags = remember(state.items) { state.items.flatMap { it.app.tags }.distinct().sortedBy { it.lowercase() } }
+    val q = query.trim().lowercase()
+    // Search matches name, package name or variant; the tag chip keeps apps with that tag.
+    fun AppItem.matches() = (q.isEmpty() || app.name.lowercase().contains(q) || app.packageName.lowercase().contains(q) ||
+        (app.variant?.lowercase()?.contains(q) == true)) && (tag == null || tag in app.tags)
     val shown = when (filter) {
         Filter.ALL -> visible
         Filter.UPDATES -> state.updates
         Filter.INSTALLED -> visible.filter { it.installedCode != null }
         Filter.SUPPORT -> visible.filter { it.app.isSupport }
-    }
+    }.filter { it.matches() }
     val main = shown.filter { !it.app.isSupport }
     val support = shown.filter { it.app.isSupport }
 
@@ -234,21 +246,49 @@ private fun StoreList(
     ) {
         item { UpdatesBanner(state, vm) }
         item {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(Filter.entries) { f ->
-                    val count = when (f) { Filter.UPDATES -> state.updates.size; else -> null }
-                    FilterChip(
-                        selected = filter == f,
-                        onClick = { onFilter(f) },
-                        label = { Text(if (count != null && count > 0) "${f.label} · $count" else f.label) },
-                    )
+            androidx.compose.material3.OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                placeholder = { Text("Search by name or package") },
+                leadingIcon = { Icon(Icons.Default.Search, null) },
+                trailingIcon = {
+                    if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Default.Clear, "Clear search") }
+                },
+                shape = RoundedCornerShape(16.dp),
+            )
+        }
+        item {
+            // Two compact dropdowns: status and tag.
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                val statusLabel = { f: Filter ->
+                    if (f == Filter.UPDATES && state.updates.isNotEmpty()) "${f.label} (${state.updates.size})" else f.label
                 }
+                FilterDropdown(
+                    title = "Status",
+                    current = statusLabel(filter),
+                    active = filter != Filter.ALL,
+                    options = Filter.entries.map { statusLabel(it) to (it == filter) },
+                    onPick = { i -> onFilter(Filter.entries[i]) },
+                    modifier = Modifier.weight(1f),
+                )
+                FilterDropdown(
+                    title = "Tag",
+                    current = tag ?: "All tags",
+                    active = tag != null,
+                    options = listOf("All tags" to (tag == null)) + allTags.map { it to (it == tag) },
+                    onPick = { i -> tag = if (i == 0) null else allTags[i - 1] },
+                    modifier = Modifier.weight(1f),
+                    enabled = allTags.isNotEmpty(),
+                )
             }
         }
         if (shown.isEmpty()) {
             item {
                 Text(
-                    when (filter) {
+                    if (q.isNotEmpty() || tag != null) "No apps match${if (q.isNotEmpty()) " \"$query\"" else ""}${tag?.let { " in #$it" } ?: ""}."
+                    else when (filter) {
                         Filter.UPDATES -> "Everything is up to date."
                         Filter.INSTALLED -> "None of the store's apps are installed yet."
                         Filter.SUPPORT -> "No support apps in the store."
@@ -288,12 +328,55 @@ private fun IncompatibleFooter(state: UiState, hiddenCount: Int, vm: StoreViewMo
                 style = MaterialTheme.typography.bodyMedium,
             )
             if (d != null) Text(
-                "This device: ${d.abis.firstOrNull() ?: "?"} · Android ${androidName(d.sdk).removeSuffix("+")} · ${Device.platformName(d.platform)}",
+                "This device: ${state.deviceName?.let { "$it · " } ?: ""}${d.abis.firstOrNull() ?: "?"} · Android ${androidName(d.sdk).removeSuffix("+")} · ${Device.platformName(d.platform)}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         TextButton(onClick = vm::toggleIncompatible) { Text(if (state.showIncompatible) "Hide" else "Show") }
+    }
+}
+
+/** A labelled dropdown button; [options] are (label, selected). */
+@Composable
+private fun FilterDropdown(
+    title: String,
+    current: String,
+    active: Boolean,
+    options: List<Pair<String, Boolean>>,
+    onPick: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    var open by remember { mutableStateOf(false) }
+    Box(modifier) {
+        val colors = if (active) androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
+            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        ) else androidx.compose.material3.ButtonDefaults.outlinedButtonColors()
+        OutlinedButton(
+            onClick = { open = true },
+            enabled = enabled,
+            colors = colors,
+            shape = RoundedCornerShape(12.dp),
+            contentPadding = PaddingValues(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(current, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Icon(androidx.compose.material.icons.Icons.Default.ArrowDropDown, null)
+        }
+        androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            options.forEachIndexed { i, (label, selected) ->
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text(label, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal) },
+                    leadingIcon = { if (selected) Icon(Icons.Default.Check, null) else Spacer(Modifier.size(24.dp)) },
+                    onClick = { open = false; onPick(i) },
+                )
+            }
+        }
     }
 }
 
@@ -340,22 +423,22 @@ private fun SectionHeader(text: String) {
     )
 }
 
-/** Apps that are variants of each other (same group), in list order. */
-private fun List<AppItem>.groupedByVariant(): List<List<AppItem>> = groupBy { it.app.group }.values.toList()
+/** The group's main app first, then the other variants by name. */
+private fun List<AppItem>.mainFirst(): List<AppItem> =
+    sortedWith(compareBy({ it.app.packageName != it.app.group }, { (it.app.variant ?: it.app.name).lowercase() }))
+
+/** Apps that are variants of each other (same group), each group with its main app first. */
+private fun List<AppItem>.groupedByVariant(): List<List<AppItem>> = groupBy { it.app.group }.values.map { it.mainFirst() }
 
 /**
- * One card per app; variants (e.g. Non-clone / Clone) share a card with a picker. The picker starts on the
- * variant with an update, else an installed one, else the group's main app.
+ * One card per app; variants (e.g. Clone / Unclone) share a card that always shows the group's main app.
+ * The other variants are chosen in the details sheet.
  */
 @Composable
 private fun GroupCard(variants: List<AppItem>, state: UiState, vm: StoreViewModel, onOpenDetails: (String) -> Unit) {
     if (variants.size == 1) { AppCard(variants[0], state, vm, onOpenDetails); return }
-    val lead = variants.firstOrNull { it.app.packageName == it.app.group } ?: variants.first()
-    val default = variants.firstOrNull { it.state == AppState.UPDATE }
-        ?: variants.firstOrNull { it.installedCode != null } ?: lead
-    var selectedPkg by rememberSaveable(lead.app.group) { mutableStateOf(default.app.packageName) }
-    val selected = variants.firstOrNull { it.app.packageName == selectedPkg } ?: default
-    AppCard(selected, state, vm, onOpenDetails, title = lead.app.name, variants = variants, onSelectVariant = { selectedPkg = it })
+    val main = variants.first() // mainFirst(): the group's main app, or the first variant if it's filtered out
+    AppCard(main, state, vm, onOpenDetails, title = main.app.name, variants = variants)
 }
 
 @Composable
@@ -397,10 +480,35 @@ private fun AppCard(
                     TextButton(onClick = { vm.skipUpdate(app) }) { Text("Skip ${app.latest?.versionName ?: "this update"}") }
                 }
             }
-            if (variants.size > 1) VariantPicker(variants, item, state, onSelectVariant)
-            Tags(item, state)
+            val otherUpdate = variants.any { it.app.packageName != item.app.packageName && it.state == AppState.UPDATE }
+            Tags(item, state, extra = if (variants.size > 1)
+                listOf(Tag("${variants.size} variants" + if (otherUpdate) " · update available" else "", if (otherUpdate) TagKind.WARNING else TagKind.TAG))
+                else emptyList())
             AnimatedVisibility(progress != null) {
                 progress?.let { ProgressLine(it) }
+            }
+        }
+    }
+}
+
+/** Support notes and links from the admin (website, chat, mirror, email…). */
+@Composable
+private fun SupportSection(app: dev.appstore.client.StoreApp) {
+    if (app.supportNotes.isBlank() && app.supportLinks.isEmpty()) return
+    val context = LocalContext.current
+    Spacer(Modifier.height(20.dp))
+    Text("Support", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+    if (app.supportNotes.isNotBlank()) {
+        Spacer(Modifier.height(6.dp))
+        Text(app.supportNotes, style = MaterialTheme.typography.bodyMedium)
+    }
+    if (app.supportLinks.isNotEmpty()) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+            app.supportLinks.forEach { (label, url) ->
+                androidx.compose.material3.AssistChip(
+                    onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } },
+                    label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                )
             }
         }
     }
@@ -472,9 +580,10 @@ private fun ActionButton(item: AppItem, progress: Progress?, vm: StoreViewModel)
 }
 
 @Composable
-private fun Tags(item: AppItem, state: UiState) {
+private fun Tags(item: AppItem, state: UiState, extra: List<Tag> = emptyList()) {
     val app = item.app
     val tags = buildList {
+        addAll(extra)
         if (app.isSupport) add(Tag("Support app", TagKind.SUPPORT))
         app.variant?.let { add(Tag("Variant: $it", TagKind.INFO)) }
         app.tags.forEach { add(Tag(it, TagKind.TAG)) }
@@ -548,12 +657,15 @@ private fun AppIcon(item: AppItem, sizeDp: Int, vm: StoreViewModel = viewModel()
 }
 
 @Composable
-private fun DetailsSheet(item: AppItem, state: UiState, vm: StoreViewModel, onDismiss: () -> Unit) {
+private fun DetailsSheet(item: AppItem, state: UiState, vm: StoreViewModel, onDismiss: () -> Unit, onSelectVariant: (String) -> Unit = {}) {
     val context = LocalContext.current
     val app = item.app
     val v = app.latest
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
+        Column(
+            Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())
+                .padding(horizontal = 24.dp).padding(bottom = 24.dp).navigationBarsPadding(),
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 AppIcon(item, 72)
                 Spacer(Modifier.width(16.dp))
@@ -563,6 +675,14 @@ private fun DetailsSheet(item: AppItem, state: UiState, vm: StoreViewModel, onDi
                 }
             }
             Tags(item, state)
+            // Variants of this app (e.g. clone / unclone): choose one here; the buttons below act on it.
+            val variants = state.items.filter { it.app.group == app.group }
+                .mainFirst()
+            if (variants.size > 1) {
+                Spacer(Modifier.height(16.dp))
+                Text("Choose a variant", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                VariantPicker(variants, item, state, onSelectVariant)
+            }
             Spacer(Modifier.height(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
                 Box(Modifier.weight(1f)) { ActionButtonWide(item, state.progress[app.packageName], vm) }
@@ -579,6 +699,7 @@ private fun DetailsSheet(item: AppItem, state: UiState, vm: StoreViewModel, onDi
                 else -> Unit
             }
 
+            SupportSection(app)
             if (app.description.isNotBlank()) {
                 Spacer(Modifier.height(20.dp))
                 Text(app.description, style = MaterialTheme.typography.bodyMedium)

@@ -58,6 +58,8 @@ data class UiState(
     /** Show apps that can't run on this device (hidden by default). */
     val showIncompatible: Boolean = false,
     val device: Device? = null,
+    /** The name the admin gave this phone, e.g. "Kalai's Pixel". */
+    val deviceName: String? = null,
 ) {
     val incompatible get() = items.filter { it.state == AppState.INCOMPATIBLE || it.state == AppState.UNAVAILABLE }
     val updates get() = items.filter { it.state == AppState.UPDATE }
@@ -97,7 +99,11 @@ class StoreViewModel(app: Application) : AndroidViewModel(app) {
         lastRefreshAt = System.currentTimeMillis()
         _state.update { it.copy(refreshing = !initial, loading = initial && it.items.isEmpty()) }
         viewModelScope.launch {
-            val result = withContext(Dispatchers.IO) { runCatching { api.listApps() } }
+            val result = withContext(Dispatchers.IO) {
+                registerIfNeeded()
+                runCatching { api.listApps() }
+            }
+            _state.update { it.copy(deviceName = api.deviceName) }
             result.onSuccess { list ->
                 storeApps = list
                 _state.update { it.copy(items = buildItems(), error = null, loading = false, refreshing = false) }
@@ -181,6 +187,14 @@ class StoreViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun dismissSupport() = _state.update { it.copy(supportPrompt = null) }
+
+    /** Sends this phone's details to the store after install, and again only when they change. */
+    private fun registerIfNeeded() {
+        val ctx = getApplication<Application>()
+        val report = DeviceReport.build(ctx, device)
+        if (!DeviceReport.needsSending(ctx, report)) return
+        runCatching { api.register(report) }.onSuccess { DeviceReport.markSent(ctx, report) }
+    }
 
     private val iconCache = java.util.concurrent.ConcurrentHashMap<String, android.graphics.Bitmap>()
 

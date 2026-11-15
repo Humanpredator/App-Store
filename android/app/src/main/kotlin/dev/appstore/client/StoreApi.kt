@@ -25,6 +25,9 @@ data class StoreApp(
     val name: String,
     val description: String,
     val tags: List<String>,
+    /** Support details from the admin: notes, and links (label to URL). */
+    val supportNotes: String = "",
+    val supportLinks: List<Pair<String, String>> = emptyList(),
     /** Variant group: apps with the same group show as one app with a variant picker. */
     val group: String,
     /** Variant name, e.g. "Clone"; null when the app has none. */
@@ -57,10 +60,28 @@ class StoreApi(
     private val device: Device,
 ) {
 
+    /** The name the admin gave this device, from the last list (null until named). */
+    @Volatile var deviceName: String? = null
+        private set
+
+    /** Tells the store about this device (first open, and when its details change). Returns the admin's name for it. */
+    fun register(report: JSONObject): String? {
+        val conn = open("$baseUrl/api/devices/register")
+        conn.requestMethod = "POST"
+        conn.doOutput = true
+        conn.useCaches = false
+        conn.setRequestProperty("Content-Type", "application/json")
+        conn.outputStream.use { it.write(report.toString().toByteArray()) }
+        val reply = JSONObject(conn.readBody())
+        return reply.optString("name").takeIf { it.isNotBlank() && it != "null" }
+    }
+
     fun listApps(): List<StoreApp> {
         val conn = open("$baseUrl/api/apps")
         val text = conn.readBody()
-        val arr = JSONObject(text).getJSONArray("apps")
+        val root = JSONObject(text)
+        deviceName = root.optJSONObject("device")?.optString("name")?.takeIf { it.isNotBlank() && it != "null" }
+        val arr = root.getJSONArray("apps")
         return (0 until arr.length()).map { i ->
             val o = arr.getJSONObject(i)
             val versions = o.optJSONArray("versions")?.let { a -> (0 until a.length()).map { version(a.getJSONObject(it)) } }
@@ -74,6 +95,16 @@ class StoreApi(
                 tags = strings(o, "tags"),
                 group = o.optString("group").ifEmpty { o.getString("package") },
                 variant = o.optString("variant").takeIf { it.isNotBlank() && it != "null" },
+                supportNotes = o.optJSONObject("info")?.optString("notes").orEmpty(),
+                supportLinks = o.optJSONObject("info")?.optJSONArray("links")?.let { a ->
+                    (0 until a.length()).mapNotNull { i ->
+                        val l = a.optJSONObject(i) ?: return@mapNotNull null
+                        val url = l.optString("url")
+                        // Only web, mail and phone links are opened.
+                        if (!Regex("^(https?://|mailto:|tel:)", RegexOption.IGNORE_CASE).containsMatchIn(url)) null
+                        else l.optString("label").ifBlank { url } to url
+                    }
+                }.orEmpty(),
                 iconUrl = o.optJSONObject("icon")?.optString("url")?.takeIf { it.isNotEmpty() },
                 iconBackground = o.optJSONObject("icon")?.optString("background")?.takeIf { it.startsWith("#") }
                     ?.let { runCatching { java.lang.Long.parseLong(it.substring(1), 16).toInt() }.getOrNull() },
@@ -149,6 +180,7 @@ class StoreApi(
         conn.readTimeout = 60_000
         conn.instanceFollowRedirects = false // an Access login redirect means the token was refused
         // Tells the store which phone this is: it remembers it for the admin page and hides apps meant for other phones.
+        if (device.id.isNotEmpty()) conn.setRequestProperty("X-Device-Id", device.id)
         conn.setRequestProperty("X-Device-Model", device.model)
         conn.setRequestProperty("X-Device-Manufacturer", device.manufacturer)
         conn.setRequestProperty("X-Device-Sdk", device.sdk.toString())
