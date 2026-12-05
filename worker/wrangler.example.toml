@@ -17,4 +17,8 @@ binding = "DB"
 database_name = "app-store"
 database_id = "YOUR_D1_DATABASE_ID"   # from: npx wrangler d1 create app-store
 
+# How often to look for new GitHub releases.
+[triggers]
+crons = ["*/30 * * * *"]
+
 # No auth in the Worker: Cloudflare Access protects every route.

@@ -564,6 +564,21 @@
           <input type="text" id="fDevicesExtra" placeholder="Other phone models by name, comma separated (optional)" style="margin-top:8px">
         </div>
         <div class="hint" id="fVisibilityHint"></div>
+
+        <div class="section">Updates from GitHub</div>
+        <div class="grid2">
+          <div><label class="f" for="fRepo">Repository</label><input type="text" id="fRepo" placeholder="owner/name or a release link"><div class="hint">Leave empty to update by hand.</div></div>
+          <div><label class="f" for="fPattern">APK file name</label><input type="text" id="fPattern" placeholder="*.apk"><div class="hint">* matches any text, e.g. *arm64*.apk</div></div>
+        </div>
+        <div class="opts" style="margin-top:10px">
+          <label class="opt"><input type="checkbox" id="fAutoPublish"> Publish new versions automatically</label>
+          <label class="opt"><input type="checkbox" id="fPrerelease"> Include pre-releases</label>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <button type="button" class="btn sm" id="fCheck">Check now</button>
+          <div class="hint" id="fSourceStatus" style="flex:1;min-width:0;margin:0"></div>
+        </div>
+        <div class="hint">Automatic publishing trusts whatever the repository releases: only turn it on for repositories you trust.</div>
       </div>
 
       <div id="verPart">
@@ -855,6 +870,7 @@ function appSection(a, inGroup) {
     ...a.support.map((p) => `<span class="chip req">Requires ${esc(nameOf(p))}</span>`),
     ...((a.info?.links?.length || a.info?.notes) ? [`<span class="chip">Support info${a.info.links.length ? ` · ${a.info.links.length} link${a.info.links.length === 1 ? '' : 's'}` : ''}</span>`] : []),
     ...a.neededBy.map((p) => `<span class="chip">Used by ${esc(nameOf(p))}</span>`),
+    a.source ? `<span class="chip${a.source.ok ? '' : ' draft'}" title="${esc(a.source.lastStatus || 'Not checked yet')}">GitHub: ${esc(a.source.repo)}${a.source.ok ? '' : ' · check failed'}</span>` : '',
   ].join('');
   return `
     <section class="${inGroup ? 'variant-sec' : ''}" data-app="${esc(a.package)}">
@@ -1122,6 +1138,8 @@ function openDialog({ pkg, versionId = null, upload = null }) {
     ? others.map((o) => `<label><input type="checkbox" value="${esc(o.package)}" ${a.support.includes(o.package) ? 'checked' : ''}> ${esc(o.name)} <span class="pkg">${esc(o.package)}</span>${o.isSupport ? ' <span class="chip support">Support</span>' : ''}</label>`).join('')
     : '<div class="hint" style="padding:6px 8px">No other apps in the store yet.</div>';
 
+  fillSource(a);
+
   $('verPart').hidden = !v;
   if (v) {
     $('fVerName').value = v.versionName;
@@ -1153,6 +1171,45 @@ function openDialog({ pkg, versionId = null, upload = null }) {
   $('dlg').showModal();
 }
 
+// ---- GitHub update source ----
+function sourceStatus(s) {
+  $('fSourceStatus').textContent = !s ? '' : !s.lastChecked ? 'Not checked yet.'
+    : `${s.lastStatus || 'Checked'} · ${new Date(s.lastChecked).toLocaleString()}`;
+  $('fSourceStatus').classList.toggle('bad', !!s && !s.ok);
+}
+function fillSource(a) {
+  const s = a.source;
+  $('fRepo').value = s?.repo || '';
+  $('fPattern').value = s?.pattern || '';
+  $('fAutoPublish').checked = s ? s.autoPublish : true;
+  $('fPrerelease').checked = !!s?.prerelease;
+  sourceStatus(s);
+}
+/** Saves the update source; nothing is sent for an app that had none and still has none. */
+async function saveSource(pkg) {
+  const repo = $('fRepo').value.trim();
+  if (!repo && !apps.find((x) => x.package === pkg)?.source) return;
+  await post(`/api/admin/apps/${pkg}/source`, {
+    repo, pattern: $('fPattern').value, autoPublish: $('fAutoPublish').checked, prerelease: $('fPrerelease').checked,
+  });
+}
+$('fCheck').onclick = async () => {
+  const pkg = dialogState.pkg;
+  if (!$('fRepo').value.trim()) { toast('Enter a GitHub repository first.'); return; }
+  $('fCheck').disabled = true;
+  $('fSourceStatus').classList.remove('bad');
+  $('fSourceStatus').textContent = 'Checking GitHub…';
+  try {
+    await saveSource(pkg);
+    const r = await post(`/api/admin/apps/${pkg}/check`, {});
+    await load();
+    // The dialog may have moved on to another app while the server was working.
+    if (dialogState.pkg === pkg) fillSource(apps.find((x) => x.package === pkg));
+    toast(r.status);
+  } catch (e) { $('fSourceStatus').textContent = e.message; $('fSourceStatus').classList.add('bad'); }
+  finally { $('fCheck').disabled = false; }
+};
+
 async function saveDialog(publish) {
   const s = dialogState;
   const btns = ['dSave', 'dDraft', 'dDiscard', 'dCancel'].map($);
@@ -1165,6 +1222,7 @@ async function saveDialog(publish) {
       variant: variantValue(), group: $('fGroup').value,
       info: { notes: $('fInfoNotes').value, links: linksValue() },
     });
+    await saveSource(s.pkg);
     if (s.versionId) {
       await post('/api/admin/versions/' + s.versionId, {
         versionName: $('fVerName').value, minSdk: $('fMinSdk').value === '' ? null : Number($('fMinSdk').value),

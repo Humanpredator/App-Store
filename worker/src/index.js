@@ -8,6 +8,9 @@
 //   Admin API:        GET  /api/admin/apps  everything, including unpublished uploads
 //                     PUT  /api/admin/upload          body = APK bytes   → stored unpublished, details detected
 //                     POST /api/admin/upload-url      {url}              → same, the Worker downloads the APK
+//                     POST /api/admin/apps/<package>/source {repo, pattern, autoPublish, prerelease} → follow GitHub releases
+//                     POST /api/admin/apps/<package>/check  → look for a new release now
+//   Cron trigger:     checks the apps that have been waiting longest for a new GitHub release
 //                     POST /api/admin/apps/<package>  {name, description, tags, support, isSupport, devices, group, variant, info}
 //                     POST /api/admin/apps/<package>/make-main → main app of its variant group
 //                     POST /api/admin/versions/<id>   {versionName, minSdk, abis, platforms, notes, published}
@@ -18,8 +21,10 @@
 //                     DELETE /api/admin/versions/<id>
 import adminHtml from './admin.html';
 import { readApkInfo, KNOWN_ABIS, PLATFORMS } from './apk.js';
+import { parseRepo, latestRelease, pickAssets, releaseKey } from './github.js';
 
 const KEEP_VERSION_CODES = 3; // older version codes of an app (all their CPU variants) are deleted
+const CHECKS_PER_RUN = 5; // apps looked at per scheduled run, to stay inside the Worker's limits
 
 const json = (data, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
@@ -98,6 +103,9 @@ async function listApps(env, origin, admin, viewer) {
     `SELECT * FROM versions ${admin ? '' : 'WHERE published = 1'} ORDER BY package, version_code DESC, id DESC`).all()).results;
   const byPkg = {};
   for (const v of versions) (byPkg[v.package] ||= []).push(versionJson(v, origin));
+  // Update sources are for the admin page only; phones don't need them.
+  const sources = {};
+  if (admin) for (const s of (await env.DB.prepare('SELECT * FROM sources').all()).results) sources[s.package] = sourceJson(s);
   const neededBy = {};
   for (const a of apps) for (const s of parse(a.support, [])) (neededBy[s] ||= []).push(a.package);
   return apps
@@ -124,14 +132,31 @@ async function listApps(env, origin, admin, viewer) {
         updatedAt: a.updated_at,
         latest: vs.find((v) => v.published) || vs[0] || null,
         versions: vs,
+        ...(admin ? { source: sources[a.package] || null } : {}),
       };
     })
     // Phones only see apps with a published version, and only apps meant for them.
     .filter((a) => admin || (a.versions.length > 0 && deviceAllowed(a.devices, viewer)));
 }
 
-/** Stores an APK in R2 as an unpublished version and records what the manifest says. */
-async function ingest(env, body, sourceUrl) {
+const sourceJson = (s) => ({
+  repo: s.repo, pattern: s.pattern, autoPublish: !!s.auto_publish, prerelease: !!s.prerelease,
+  lastChecked: s.last_checked, lastStatus: s.last_status, ok: !!s.last_ok,
+});
+
+/** Downloads a file into something R2 can store. */
+async function download(url) {
+  const res = await fetch(url, { redirect: 'follow', headers: { 'user-agent': 'private-app-store' } });
+  if (!res.ok) throw new HttpError(400, `Download failed: HTTP ${res.status}`);
+  // R2 needs a known length; buffer when the server doesn't send one.
+  return res.headers.get('content-length') ? res.body : await res.arrayBuffer();
+}
+
+/**
+ * Stores an APK in R2 as an unpublished version and records what the manifest says.
+ * [reject] may turn the APK down after it is read: it returns the reason, and nothing is kept.
+ */
+async function ingest(env, body, sourceUrl, reject) {
   const key = `apks/${crypto.randomUUID()}.apk`;
   const obj = await env.BUCKET.put(key, body, { httpMetadata: { contentType: 'application/vnd.android.package-archive' } });
   let info;
@@ -144,6 +169,11 @@ async function ingest(env, body, sourceUrl) {
   const now = Date.now();
   const pkg = info.packageName;
   const abis = JSON.stringify(info.abis);
+  const reason = reject && await reject(info, abis);
+  if (reason) {
+    await env.BUCKET.delete(key);
+    return { skipped: reason };
+  }
 
   // The same version for the same CPU types uploaded again replaces the earlier file.
   const same = await env.DB.prepare('SELECT id, r2_key FROM versions WHERE package = ? AND version_code = ? AND abis = ?')
@@ -201,6 +231,88 @@ async function prune(env, pkg) {
   for (const v of old) {
     await env.BUCKET.delete(v.r2_key);
     await env.DB.prepare('DELETE FROM versions WHERE id = ?').bind(v.id).run();
+  }
+}
+
+/**
+ * Copies a followed app's newest GitHub release into the store, and publishes it if the app is set to.
+ * Only the same package with a higher version code is taken, so nothing already stored is replaced.
+ * [force] looks at the release again even if it was already handled ("Check now").
+ */
+async function checkSource(env, source, force = false) {
+  const pkg = source.package;
+  // Noted first: a check that dies half way must not stay at the front of the queue.
+  await env.DB.prepare('UPDATE sources SET last_checked = ? WHERE package = ?').bind(Date.now(), pkg).run();
+  const finish = async (status, ok, release = null, downloaded = false) => {
+    await env.DB.prepare('UPDATE sources SET last_status = ?, last_ok = ?, last_release = COALESCE(?, last_release) WHERE package = ?')
+      .bind(status.slice(0, 500), ok ? 1 : 0, release, pkg).run();
+    return { status, ok, downloaded };
+  };
+
+  let release, files;
+  try {
+    release = await latestRelease(env, source.repo, !!source.prerelease);
+    if (!release) return finish(`${source.repo} has no release`, false);
+    files = pickAssets(release, source.pattern);
+  } catch (e) {
+    return finish(e.message, false);
+  }
+  const handled = releaseKey(release, files);
+  if (!force && handled === source.last_release) return { status: source.last_status, ok: !!source.last_ok, downloaded: false };
+
+  const stored = (await env.DB.prepare('SELECT version_code, abis, source_url FROM versions WHERE package = ?').bind(pkg).all()).results;
+  const urls = new Set(files.map((f) => f.browser_download_url));
+  // The newest version from before this release: files of this release already stored don't count against the others.
+  const newest = Math.max(-1, ...stored.filter((v) => !urls.has(v.source_url)).map((v) => v.version_code));
+  const taken = new Set(stored.map((v) => `${v.version_code} ${v.abis}`));
+  const have = new Set(stored.map((v) => v.source_url));
+  const added = [], skipped = [], failed = [];
+  let downloaded = false;
+
+  for (const file of files) {
+    if (have.has(file.browser_download_url)) { skipped.push(`${file.name}: already in the store`); continue; }
+    try {
+      downloaded = true;
+      const r = await ingest(env, await download(file.browser_download_url), file.browser_download_url, (info, abis) => {
+        if (info.packageName !== pkg) return `its package is ${info.packageName}, not ${pkg}`;
+        if (info.versionCode < newest || taken.has(`${info.versionCode} ${abis}`)) {
+          return `version code ${info.versionCode} is not newer than ${newest}`;
+        }
+        return null;
+      });
+      if (r.skipped) { skipped.push(`${file.name}: ${r.skipped}`); continue; }
+      taken.add(`${r.version.versionCode} ${JSON.stringify(r.version.abis)}`);
+      await env.DB.prepare('UPDATE versions SET notes = ?, published = ? WHERE id = ?')
+        .bind(String(release.body || '').trim().slice(0, 2000), source.auto_publish ? 1 : 0, r.version.id).run();
+      added.push(r.version.versionName);
+    } catch (e) {
+      failed.push(`${file.name}: ${e.message}`);
+    }
+  }
+
+  if (added.length && source.auto_publish) {
+    await env.DB.prepare('UPDATE apps SET updated_at = ? WHERE package = ?').bind(Date.now(), pkg).run();
+    await prune(env, pkg);
+  }
+
+  const parts = [];
+  if (added.length) parts.push(`${source.auto_publish ? 'Published' : 'Added as draft'} ${[...new Set(added)].join(', ')} (${release.tag_name})`);
+  else if (!failed.length) parts.push(`Nothing new in ${release.tag_name}`);
+  parts.push(...failed, ...skipped);
+  // A failed file is tried again at the next check; anything else is settled for this release.
+  return finish(parts.join('. '), !failed.length, failed.length ? null : handled, downloaded);
+}
+
+/** The scheduled run: the apps checked longest ago go first. */
+async function checkDueSources(env) {
+  const due = (await env.DB.prepare('SELECT * FROM sources ORDER BY last_checked LIMIT ?').bind(CHECKS_PER_RUN).all()).results;
+  for (const source of due) {
+    try {
+      // Downloading is the expensive part: one app's download per run.
+      if ((await checkSource(env, source)).downloaded) break;
+    } catch (e) {
+      console.error(source.package, e);
+    }
   }
 }
 
@@ -327,11 +439,32 @@ async function route(req, env, url) {
       let src;
       try { src = new URL(body.url); } catch { throw new HttpError(400, 'Invalid URL'); }
       if (src.protocol !== 'https:' && src.protocol !== 'http:') throw new HttpError(400, 'Only http(s) URLs');
-      const res = await fetch(src.toString(), { redirect: 'follow', headers: { 'user-agent': 'private-app-store' } });
-      if (!res.ok) throw new HttpError(400, `Download failed: HTTP ${res.status}`);
-      // R2 needs a known length; buffer when the server doesn't send one.
-      const payload = res.headers.get('content-length') ? res.body : await res.arrayBuffer();
-      return json(await ingest(env, payload, src.toString()));
+      return json(await ingest(env, await download(src.toString()), src.toString()));
+    }
+
+    if (req.method === 'POST' && (r = m(/^\/api\/admin\/apps\/([A-Za-z0-9_.]+)\/source$/))) {
+      const b = await req.json();
+      if (!String(b.repo ?? '').trim()) {
+        await env.DB.prepare('DELETE FROM sources WHERE package = ?').bind(r[1]).run();
+        return json({ ok: true });
+      }
+      const repo = parseRepo(b.repo);
+      if (!repo) throw new HttpError(400, 'Use a GitHub repository: owner/name or a github.com link');
+      if (!await env.DB.prepare('SELECT package FROM apps WHERE package = ?').bind(r[1]).first()) throw new HttpError(404, 'No such app');
+      const pattern = String(b.pattern ?? '').trim().slice(0, 100) || '*.apk';
+      // Changing what is followed forgets which release was handled.
+      await env.DB.prepare(`INSERT INTO sources (package, repo, pattern, auto_publish, prerelease) VALUES (?, ?, ?, ?, ?)
+          ON CONFLICT(package) DO UPDATE SET
+            last_release = CASE WHEN repo = excluded.repo AND pattern = excluded.pattern AND prerelease = excluded.prerelease THEN last_release END,
+            repo = excluded.repo, pattern = excluded.pattern, auto_publish = excluded.auto_publish, prerelease = excluded.prerelease`)
+        .bind(r[1], repo, pattern, b.autoPublish === false ? 0 : 1, b.prerelease ? 1 : 0).run();
+      return json({ ok: true });
+    }
+
+    if (req.method === 'POST' && (r = m(/^\/api\/admin\/apps\/([A-Za-z0-9_.]+)\/check$/))) {
+      const source = await env.DB.prepare('SELECT * FROM sources WHERE package = ?').bind(r[1]).first();
+      if (!source) throw new HttpError(404, 'This app follows no GitHub repository');
+      return json(await checkSource(env, source, true));
     }
 
     if (req.method === 'PUT' && (r = m(/^\/api\/admin\/apps\/([A-Za-z0-9_.]+)\/icon$/))) {
@@ -461,6 +594,7 @@ async function route(req, env, url) {
       }
       await env.DB.batch([
         env.DB.prepare('DELETE FROM versions WHERE package = ?').bind(r[1]),
+        env.DB.prepare('DELETE FROM sources WHERE package = ?').bind(r[1]),
         env.DB.prepare('DELETE FROM apps WHERE package = ?').bind(r[1]),
       ]);
       return json({ ok: true });
@@ -478,6 +612,7 @@ async function route(req, env, url) {
         && app.devices === '[]' && !app.icon_custom;
       if (left.n === 0 && untouched) {
         await env.BUCKET.delete(`icons/${v.package}`);
+        await env.DB.prepare('DELETE FROM sources WHERE package = ?').bind(v.package).run();
         await env.DB.prepare('DELETE FROM apps WHERE package = ?').bind(v.package).run();
       }
       return json({ ok: true });
@@ -497,5 +632,8 @@ export default {
       if (status === 500) console.error(e);
       return json({ error: e.message || String(e) }, status);
     }
+  },
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(checkDueSources(env));
   },
 };

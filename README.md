@@ -27,6 +27,8 @@ phone app uses an Access **service token**.
 - **Logos:** PNG/WebP icons are used as they are; adaptive and vector icons are converted from Android's
   VectorDrawable format to **SVG**. You can also upload a logo by hand.
 - **Review before publishing:** each upload is a draft until you check the details. Phones never see drafts.
+- **Follow GitHub releases:** give an app a repository and new releases are copied in, and published
+  automatically if you leave that on. See [Updates from GitHub](#updates-from-github).
 - **App details:** name, description, tags, release notes, required (support) apps, and a **Support**
   section with notes and links (website, chat, mirror, `mailto:`, `tel:`) shown on phones.
 - **Variants:** group apps with different packages (for example **Clone** / **Unclone**) so phones show them
@@ -64,6 +66,7 @@ phone app uses an Access **service token**.
 worker/                 Cloudflare Worker
   src/index.js          API routes, upload handling, ETags
   src/apk.js            APK reader: zip directory, binary XML, resources.arsc, VectorDrawable → SVG
+  src/github.js         Finds a repository's newest release and its APK files
   src/admin.html        The admin page (single file, no build step)
   schema.sql            Database tables for a fresh install
   migrations/           Upgrades for an existing database
@@ -98,10 +101,11 @@ npm run deploy                              # prints your Worker URL
 ```
 
 Upgrading an existing database instead? Run each file in `migrations/` that you haven't applied yet,
-in order (`0002` … `0006`), for example:
+in order (`0002` … `0007`), then deploy, for example:
 
 ```bash
-npx wrangler d1 execute app-store --remote --file=migrations/0006_support_info.sql
+npx wrangler d1 execute app-store --remote --file=migrations/0007_github_sources.sql
+npm run deploy
 ```
 
 ### 2. Cloudflare Access: protect everything
@@ -167,6 +171,26 @@ Protect may also ask to scan apps it hasn't seen before.
    app once, it appears under **Devices**: give it a name.
 4. On the phone, pull to refresh. New apps show **Install**, and newer versions show **Update** (or **Skip**).
 
+## Updates from GitHub
+
+Open an app → **Edit** → **Updates from GitHub**, enter the repository (`owner/name`, or paste a release
+link), then **Check now** or **Save**.
+
+- A cron trigger runs every 30 minutes (`[triggers]` in `wrangler.toml`). Each run checks up to 5 apps,
+  the longest-waiting first, and stops after one that needs a download.
+- **APK file name** picks the release files (`*` and `?`), up to 4, for example one per CPU type.
+- A file is taken only if it has the app's package name and a newer version code. Stored versions are
+  never replaced. The release text becomes the release notes.
+- With **Publish new versions automatically** off, new versions wait as drafts.
+- APK signatures are not compared. Android refuses an update signed with a different key, but a fresh
+  install accepts it, so publish automatically only from repositories you trust.
+- Public repositories only. GitHub limits anonymous requests per IP address, which Workers share, so set a
+  token (no extra permissions needed):
+
+```bash
+npx wrangler secret put GITHUB_TOKEN
+```
+
 ## API
 
 All routes are behind Cloudflare Access.
@@ -182,6 +206,8 @@ All routes are behind Cloudflare Access.
 | PUT | `/api/admin/upload` | Upload an APK (body = file) → draft |
 | POST | `/api/admin/upload-url` | `{url}` → the Worker downloads it → draft |
 | POST | `/api/admin/apps/<package>` | `{name, description, tags, support, isSupport, devices, group, variant, info}` |
+| POST | `/api/admin/apps/<package>/source` | `{repo, pattern, autoPublish, prerelease}` → follow GitHub releases (empty `repo` stops) |
+| POST | `/api/admin/apps/<package>/check` | Look for a new release now |
 | POST | `/api/admin/apps/<package>/make-main` | Make this app the main one of its variant group |
 | POST | `/api/admin/versions/<id>` | `{versionName, minSdk, abis, platforms, notes, published}` |
 | PUT / DELETE | `/api/admin/apps/<package>/icon` | Upload a logo / go back to the APK's logo |
